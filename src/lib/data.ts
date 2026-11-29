@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { initialExercises } from '../data/initialExercises';
-import { BODY_AREAS, EQUIPMENT, EXERCISE_TYPES, MOVEMENTS, RED_FLAG_LABELS } from '../types/types';
+import { BODY_AREAS, EQUIPMENT, EVENT_TYPES, EXERCISE_TYPES, MOVEMENTS, RED_FLAG_LABELS } from '../types/types';
 import type { AppData, Exercise, Movement, Patient, PlanExercise, RedFlags } from '../types/types';
 
 export const STORAGE_KEY = 'physioplan-pro-v1';
@@ -24,7 +24,7 @@ const exerciseSchema = z.object({
   progression: text, regression: text, contraindications: text, movements, custom: z.boolean(),
 });
 export const dataSchema: z.ZodType<AppData> = z.object({
-  version: z.literal(1),
+  version: z.literal(2),
   patients: z.array(z.object({
     id, name: requiredText, birthDate: optionalDate, occupation: text, email: text, phone: text,
     diagnosis: text, bodyArea: z.enum(BODY_AREAS), pain: z.number().int().min(1).max(10),
@@ -45,14 +45,24 @@ export const dataSchema: z.ZodType<AppData> = z.object({
     })).min(1).max(100),
     advice: text, createdAt: timestamp,
   })).max(10000),
+  notes: z.array(z.object({
+    id, patientId: id, date, text: z.string().trim().min(1).max(20000), createdAt: timestamp, updatedAt: timestamp,
+  })).max(100000),
+  events: z.array(z.object({
+    id, patientId: id, type: z.enum(EVENT_TYPES), title: requiredText, startsAt: timestamp,
+    durationMinutes: z.number().int().min(1).max(1440), notes: text, createdAt: timestamp, updatedAt: timestamp,
+  })).max(100000),
   therapist: z.object({ name: text, contact: text }),
 }).superRefine((data, ctx) => {
-  for (const [label, items] of [['patients', data.patients], ['exercises', data.exercises], ['plans', data.plans]] as const) {
+  for (const [label, items] of [['patients', data.patients], ['exercises', data.exercises], ['plans', data.plans], ['notes', data.notes], ['events', data.events]] as const) {
     if (new Set(items.map(item => item.id)).size !== items.length) {
       ctx.addIssue({ code: 'custom', message: `Ismétlődő azonosító: ${label}.` });
     }
   }
   const patients = new Set(data.patients.map(patient => patient.id));
+  for (const item of [...data.notes, ...data.events]) {
+    if (!patients.has(item.patientId)) ctx.addIssue({ code: 'custom', message: 'A jegyzethez / időponthoz tartozó páciens hiányzik.' });
+  }
   data.plans.forEach(plan => {
     if (!patients.has(plan.patientId)) ctx.addIssue({ code: 'custom', message: 'A tervhez tartozó páciens hiányzik.' });
     if (new Set(plan.exercises.map(item => item.id)).size !== plan.exercises.length) {
@@ -62,20 +72,32 @@ export const dataSchema: z.ZodType<AppData> = z.object({
 });
 
 export function emptyData(): AppData {
-  return { version: 1, patients: [], exercises: initialExercises, plans: [], therapist: { name: '', contact: '' } };
+  return { version: 2, patients: [], exercises: initialExercises, plans: [], notes: [], events: [], therapist: { name: '', contact: '' } };
 }
 
-export function parseBackup(raw: string): AppData {
-  let value: unknown;
-  try { value = JSON.parse(raw); }
-  catch { throw new Error('A fájl nem érvényes JSON. Válassz PhysioPlan biztonsági mentést.'); }
-  const result = dataSchema.safeParse(value);
+/** Upgrades v1 databases/backups (no notes or events) to the current shape. */
+function migrate(value: unknown): unknown {
+  if (value && typeof value === 'object' && !Array.isArray(value) && (value as { version?: unknown }).version === 1) {
+    return { ...value, version: 2, notes: [], events: [] };
+  }
+  return value;
+}
+
+export function validateData(value: unknown): AppData {
+  const result = dataSchema.safeParse(migrate(value));
   if (!result.success) {
     const issue = result.error.issues[0];
     const detail = issue?.code === 'custom' ? issue.message : `Hibás vagy hiányzó mező: ${issue?.path.join('.') || 'adatbázis'}.`;
     throw new Error(`Érvénytelen vagy nem támogatott biztonsági mentés: ${detail}`);
   }
   return result.data;
+}
+
+export function parseBackup(raw: string): AppData {
+  let value: unknown;
+  try { value = JSON.parse(raw); }
+  catch { throw new Error('A fájl nem érvényes JSON. Válassz PhysioPlan biztonsági mentést.'); }
+  return validateData(value);
 }
 
 export function readStoredData(storage: Pick<Storage, 'getItem'>): AppData {

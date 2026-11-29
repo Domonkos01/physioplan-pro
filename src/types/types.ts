@@ -99,11 +99,39 @@ export interface Plan {
   createdAt: string;
 }
 
+/** Dated clinical progress note (e.g. SOAP note) attached to a patient. */
+export interface PatientNote {
+  id: string;
+  patientId: string;
+  date: string;
+  text: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export const EVENT_TYPES = ['Kezelés', 'Felmérés', 'Kontroll', 'Egyéb'] as const;
+export type EventType = typeof EVENT_TYPES[number];
+
+/** A scheduled or completed therapy appointment. */
+export interface TherapyEvent {
+  id: string;
+  patientId: string;
+  type: EventType;
+  title: string;
+  startsAt: string;
+  durationMinutes: number;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface AppData {
-  version: 1;
+  version: 2;
   patients: Patient[];
   exercises: Exercise[];
   plans: Plan[];
+  notes: PatientNote[];
+  events: TherapyEvent[];
   therapist: Therapist;
 }
 

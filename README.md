@@ -1,6 +1,6 @@
 # PhysioPlan Pro
 
-Magyar nyelvű, React + TypeScript + Vite + Tailwind CSS alapú gyógytornász-munkaterület. Nincs backend, analitika, külső kép- vagy betűkészlet-szolgáltatás. Az ikonok a `lucide-react` csomagból származnak.
+Magyar nyelvű, React + TypeScript + Vite + Tailwind CSS alapú gyógytornász-munkaterület. Alapértelmezetten nincs backend: minden adat a böngésző LocalStorage tárhelyén marad. Opcionálisan saját Supabase-projekttel (ingyenes PostgreSQL) felhőszinkronizáció kapcsolható be. Nincs analitika, külső kép- vagy betűkészlet-szolgáltatás. Az ikonok a `lucide-react` csomagból származnak.
 
 ## Indítás
 
@@ -36,9 +36,35 @@ npm run preview
 4. Mentsd a tervet, nézd át az átadási lapot, majd nyomtasd/PDF-be mentsd.
 5. Rendszeresen tölts le JSON-mentést, védett helyre.
 
+## Felhőszinkronizáció Supabase-szel (opcionális)
+
+Beállítás nélkül az alkalmazás „Offline mód”-ban, kizárólag LocalStorage-ból működik; hiányzó vagy hibás konfiguráció nem okoz hibát.
+
+1. Hozz létre ingyenes projektet a [supabase.com](https://supabase.com) oldalon (EU-régió ajánlott).
+2. SQL Editor → futtasd a [`supabase_schema.sql`](./supabase_schema.sql) tartalmát (többször is futtatható). Táblák: `profiles`, `patients`, `exercises`, `plans`, `notes`, `events`; elsődleges kulcs `(user_id, id)`, összetett idegen kulcsok kaszkádolt törléssel, indexek és Row Level Security, ami csak a bejelentkezett felhasználó saját sorait engedi.
+3. Másold a `.env.example` fájlt `.env` néven, és add meg a Project Settings → API értékeit:
+   ```sh
+   VITE_SUPABASE_URL=https://xxxx.supabase.co
+   VITE_SUPABASE_ANON_KEY=eyJ...
+   ```
+   Az anon kulcs publikus (a buildbe kerül); a védelmet az RLS adja. A `service_role` kulcsot soha ne add meg.
+4. Authentication → Providers: az Email szolgáltató legyen bekapcsolva. Állítsd a Site URL-t az alkalmazás webcímére.
+5. Indítsd újra a `npm run dev`-et, majd a Beállítások → Felhőszinkronizáció részen regisztrálj vagy jelentkezz be.
+
+Működés (local-first, [`src/lib/db.ts`](./src/lib/db.ts)):
+
+- A felület mindig a helyi másolatból dolgozik. Minden változás egy helyi „kimenő sorba” kerül, és kb. 1 mp múlva, a háttérben feltöltődik. Offline állapotban a változások megmaradnak, és újracsatlakozáskor szinkronizálódnak.
+- Bejelentkezéskor, újracsatlakozáskor és a lapra való visszatéréskor teljes letöltés és összefésülés történik. Ütközés esetén soronként a legutóbbi író nyer; a még fel nem töltött helyi módosítás elsőbbséget élvez.
+- Első bejelentkezéskor a meglévő helyi adatok feltöltődnek. Más fiókhoz tartozó, még szinkronizálatlan helyi adatokat az alkalmazás nem keveri össze; ilyenkor hibát jelez.
+- A fejléc jelvénye mutatja az állapotot: „Felhőben szinkronizálva”, „Szinkronizálás…” vagy „Offline mód”.
+- A JSON-import a felhőben is lecseréli az adatokat. Közös gépen használd a „Kijelentkezés és helyi másolat törlése” gombot.
+- A `notes` (kezelési jegyzetek) és `events` (időpontok) gyűjtemények adatrétege és sémája elkészült, felhasználói felületük még nincs.
+
+GitHub Pages esetén a `VITE_*` változókat build időben kell megadni (például GitHub Actions secretként a `npm run build` lépés környezetében).
+
 ## Adatvédelem és klinikai korlátok
 
-A LocalStorage kulcsa: `physioplan-pro-v1`. Az adatokat az alkalmazás **nem titkosítja**. A helyi adattárolás önmagában nem jelent GDPR-megfelelést: megfelelő jogalap, hozzáférésvédelem, adatmegőrzési szabályok és biztonságos eszköz szükséges. A JSON- és PDF-export érzékeny egészségügyi adatot tartalmazhat. Használj saját operációsrendszer-fiókot, képernyőzárat és lemeztitkosítást.
+A LocalStorage kulcsa: `physioplan-pro-v1` (adatformátum: v2), a szinkronizációs állapoté: `physioplan-pro-sync-v1`. Az adatokat az alkalmazás **nem titkosítja**. Felhőszinkronizáció esetén a páciensadatok TLS-kapcsolaton a saját Supabase-projektedbe kerülnek, ahol RLS védi őket, de **nincs végponttól végpontig titkosítás**: a projekt adminisztrátora hozzáfér. Adatkezelőként neked kell gondoskodnod az adatfeldolgozási szerződésről (DPA), a régióról és az erős jelszóról. Sem a helyi, sem a felhős tárolás önmagában nem jelent GDPR-megfelelést: megfelelő jogalap, hozzáférésvédelem, adatmegőrzési szabályok és biztonságos eszköz szükséges. A JSON- és PDF-export érzékeny egészségügyi adatot tartalmazhat. Használj saját operációsrendszer-fiókot, képernyőzárat és lemeztitkosítást.
 
 A böngészőadatok törlése adatvesztést okoz. A különböző böngészők, profilok, inkognitó ablakok és webcímek külön tárolót használnak. Egy aktív böngészőlapon dolgozz; több lap egyidejű szerkesztése nem támogatott. LocalStorage-hiba esetén a mentés nem jelenik meg sikeresként. Sérült adatbázist az alkalmazás nem ír felül automatikusan; érvényes JSON-mentéssel állítható vissza.
 
@@ -59,13 +85,15 @@ A Vite fejlesztői/preview szervere csak helyi használatra szolgál. Az éles a
 ```text
 src/
   components/  Dashboard, Patients, Exercises, PlanBuilder, Handout, Settings, UI
-  context/     AppContext – ellenőrzött, szinkron helyi mentés
+  context/     AppContext – DataStore React-integráció, szinkronállapot
   data/        initialExercises – 36 szakmai minta
-  lib/         adattárolás, Zod importvalidáció, klinikai segédfüggvények és tesztek
-  types/       types.ts – Patient, Exercise, Plan, Assessment, RedFlags
+  lib/         supabase.ts (opcionális kliens), db.ts (egységes adatréteg + szinkron),
+               data.ts (Zod validáció, migráció, mentés), klinikai segédfüggvények és tesztek
+  types/       types.ts – Patient, Exercise, Plan, Assessment, RedFlags, PatientNote, TherapyEvent
   App.tsx      navigáció és munkafolyamatok
   main.tsx     alkalmazásindítás
   styles.css   Tailwind és reszponzív / nyomtatási megjelenés
+supabase_schema.sql  PostgreSQL séma, indexek, RLS-szabályok
 ```
 
 A natív `dialog` modális ablak billentyűzetes fókuszkezelést és Escape-bezárást biztosít. A beviteli mezők címkézettek, a státusz- és hibaüzenetek élő régióként jelennek meg.

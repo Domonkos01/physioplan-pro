@@ -1,9 +1,24 @@
 import { cloneElement, isValidElement, useEffect, useId, useRef } from 'react';
 import type { ReactNode } from 'react';
-import { AlertTriangle, X } from 'lucide-react';
+import { AlertTriangle, Cloud, CloudOff, RefreshCw, X } from 'lucide-react';
 import { hasRedFlags } from '../lib/data';
 import type { BodyArea, RedFlags } from '../types/types';
 import { useApp } from '../context/AppContext';
+
+/** Subtle header badge: "Felhőben szinkronizálva" (Cloud Synced) or "Offline mód" (Offline Mode). */
+export function SyncBadge({ onClick }: { onClick: () => void }) {
+  const { sync } = useApp();
+  const busy = sync.state === 'syncing' || sync.state === 'connecting';
+  const tone = sync.state === 'synced' ? 'synced' : busy ? 'syncing' : sync.state === 'error' ? 'error' : 'offline';
+  const label = sync.state === 'synced' ? 'Felhőben szinkronizálva' : busy ? 'Szinkronizálás…' : 'Offline mód';
+  const Icon = sync.state === 'synced' ? Cloud : busy ? RefreshCw : CloudOff;
+  const pending = sync.configured ? sync.pending : 0;
+  const detail = `${sync.message}${pending ? ` Függőben: ${pending} módosítás.` : ''}`;
+  return <button type="button" className={`sync-badge sync-badge-${tone}`} title={detail} aria-label={`${label}. ${detail}`} onClick={onClick}>
+    <Icon size={13} className={busy ? 'spin' : undefined} aria-hidden="true" /><span>{label}</span>
+    {pending > 0 && sync.state !== 'synced' && <small>{pending}</small>}
+  </button>;
+}
 
 export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
   const id = useId();

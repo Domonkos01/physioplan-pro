@@ -31,7 +31,13 @@ describe('Helyi adatok és biztonsági mentések', () => {
   });
   it('rejects invalid JSON and unsupported versions', () => {
     expect(() => parseBackup('{')).toThrow('JSON');
-    expect(() => parseBackup(JSON.stringify({ ...emptyData(), version: 2 }))).toThrow('nem támogatott');
+    expect(() => parseBackup(JSON.stringify({ ...emptyData(), version: 3 }))).toThrow('nem támogatott');
+  });
+  it('migrates version 1 backups without notes and events', () => {
+    const { notes: _notes, events: _events, ...rest } = fixture();
+    const migrated = parseBackup(JSON.stringify({ ...rest, version: 1 }));
+    expect(migrated).toMatchObject({ version: 2, notes: [], events: [] });
+    expect(migrated.plans).toHaveLength(1);
   });
   it('rejects orphan plans and duplicate identifiers', () => {
     const data = fixture();

@@ -9,7 +9,7 @@ import { ExerciseLibrary } from './components/Exercises';
 import { PlanBuilder } from './components/PlanBuilder';
 import { Handout, PlanList } from './components/Handout';
 import { Settings } from './components/Settings';
-import { Modal } from './components/UI';
+import { Modal, SyncBadge } from './components/UI';
 
 const navigation = [
   { page: 'dashboard', label: 'Áttekintés', icon: LayoutDashboard },
@@ -20,7 +20,7 @@ const navigation = [
 ] as const;
 
 export default function App() {
-  const { data, notice, storageError } = useApp();
+  const { data, notice, storageError, sync } = useApp();
   const [page, setPage] = useState<Page>('dashboard');
   const [patient, setPatient] = useState<Patient | null>(null);
   const [plan, setPlan] = useState<Plan | null>(null);
@@ -61,9 +61,9 @@ export default function App() {
   return <div className="app-shell">
     {menuOpen && <button className="sidebar-overlay no-print" aria-label="Menü bezárása" onClick={() => setMenuOpen(false)} />}
     <aside className={`sidebar no-print ${menuOpen ? 'sidebar-open' : ''}`}><button className="brand" onClick={() => navigate('dashboard')} aria-label="PhysioPlan Pro áttekintés"><span className="brand-icon"><HeartPulse size={26} /></span><span>PhysioPlan <strong>Pro</strong><small>A MOZGÁS MÖGÖTTI GONDOSKODÁS</small></span></button><div className="nav-label">MUNKATERÜLET</div><nav aria-label="Fő navigáció">{navigation.map(item => <button key={item.page} className={`nav-item ${page === item.page ? 'nav-active' : ''}`} onClick={() => item.page === 'builder' && page !== 'builder' ? startPlan() : navigate(item.page)}><item.icon size={20} /><span>{item.label}</span>{item.page === 'patients' && data.patients.length > 0 && <small>{data.patients.filter(p => p.active).length}</small>}{page === item.page && <span className="nav-active-dot" />}</button>)}</nav>
-      <div className="sidebar-bottom"><div className="sidebar-tip"><span className="tip-icon"><ShieldCheck size={23} /></span><h3>Adataid nálad maradnak</h3><p>Biztonságos, helyi tárolás.<br />Szerver és felhő nélkül.</p><button onClick={() => navigate('settings')}>Adatkezelés <ArrowRight size={14} /></button></div><button className={`nav-item ${page === 'settings' ? 'nav-active' : ''}`} onClick={() => navigate('settings')}><Settings2 size={20} /><span>Beállítások</span></button><div className="sidebar-profile"><span className="profile-avatar">{data.therapist.name ? data.therapist.name[0] : 'GY'}</span><div><strong>{data.therapist.name || 'Saját praxis'}</strong><small>Gyógytornász munkaterület</small></div><span className="online-dot" /></div></div>
+      <div className="sidebar-bottom"><div className="sidebar-tip"><span className="tip-icon"><ShieldCheck size={23} /></span><h3>Adataid nálad maradnak</h3><p>{sync.configured ? <>Helyi mentés, opcionális<br />felhőszinkron (Supabase).</> : <>Biztonságos, helyi tárolás.<br />Szerver és felhő nélkül.</>}</p><button onClick={() => navigate('settings')}>Adatkezelés <ArrowRight size={14} /></button></div><button className={`nav-item ${page === 'settings' ? 'nav-active' : ''}`} onClick={() => navigate('settings')}><Settings2 size={20} /><span>Beállítások</span></button><div className="sidebar-profile"><span className="profile-avatar">{data.therapist.name ? data.therapist.name[0] : 'GY'}</span><div><strong>{data.therapist.name || 'Saját praxis'}</strong><small>Gyógytornász munkaterület</small></div><span className="online-dot" /></div></div>
     </aside>
-    <div className="main-shell"><header className="topbar no-print"><div className="flex items-center gap-3"><button className="icon-btn mobile-menu" aria-label="Menü megnyitása" onClick={() => setMenuOpen(true)}><Menu size={22} /></button><span className="breadcrumb"><span>Munkaterület</span><ChevronRight size={14} /><strong>{plan ? 'Átadási lap' : currentLabel}</strong></span></div><div className="topbar-right"><button className="global-search" aria-label="Gyorskeresés" onClick={() => setSearchOpen(true)}><Search size={17} /><span>Gyorskeresés...</span><kbd>Keresés</kbd></button><span className="topbar-divider" /><span className="local-badge"><span className="online-dot" /> Helyi tárolás</span><button className="top-avatar" aria-label="Profil és beállítások" onClick={() => navigate('settings')}>{data.therapist.name ? data.therapist.name[0] : 'GY'}</button></div></header>
+    <div className="main-shell"><header className="topbar no-print"><div className="flex items-center gap-3"><button className="icon-btn mobile-menu" aria-label="Menü megnyitása" onClick={() => setMenuOpen(true)}><Menu size={22} /></button><span className="breadcrumb"><span>Munkaterület</span><ChevronRight size={14} /><strong>{plan ? 'Átadási lap' : currentLabel}</strong></span></div><div className="topbar-right"><button className="global-search" aria-label="Gyorskeresés" onClick={() => setSearchOpen(true)}><Search size={17} /><span>Gyorskeresés...</span><kbd>Keresés</kbd></button><span className="topbar-divider" /><SyncBadge onClick={() => navigate('settings')} /><button className="top-avatar" aria-label="Profil és beállítások" onClick={() => navigate('settings')}>{data.therapist.name ? data.therapist.name[0] : 'GY'}</button></div></header>
       <main>{storageError && <div className="storage-error no-print" role="alert"><strong>Adattárolási hiba</strong><p>{storageError}</p><button className="text-btn" onClick={() => navigate('settings')}>Adatkezelés megnyitása <ArrowRight size={14} /></button></div>}
         {page === 'dashboard' && <Dashboard navigate={navigate} addPatient={() => setPatient(newPatient())} editPatient={setPatient} startPlan={startPlan} openPlan={openPlan} />}
         {page === 'patients' && <Patients onAdd={() => setPatient(newPatient())} onEdit={setPatient} onPlan={startPlan} />}
@@ -71,7 +71,7 @@ export default function App() {
         {page === 'builder' && <PlanBuilder key={builder.key} patientId={builder.patientId} existingPlan={builder.existingPlan} onAddPatient={() => setPatient(newPatient())} onSaved={saved => { setPage('plans'); setPlan(saved); window.scrollTo({ top: 0 }); }} />}
         {page === 'plans' && (plan ? <Handout plan={plan} onBack={() => setPlan(null)} onEdit={() => startPlan(plan.patientId, plan)} /> : <PlanList onOpen={openPlan} onCreate={() => startPlan()} />)}
         {page === 'settings' && <Settings />}
-      </main><footer className="app-footer no-print"><span>© {new Date().getFullYear()} PhysioPlan Pro</span><span><ShieldCheck size={13} /> Kliensoldali tárolás <span>·</span> Szakmai gondoskodás</span><span>{new Intl.DateTimeFormat('hu-HU', { year: 'numeric', month: 'long', day: 'numeric' }).format(new Date(`${localDate()}T12:00:00`))}</span></footer>
+      </main><footer className="app-footer no-print"><span>© {new Date().getFullYear()} PhysioPlan Pro</span><span><ShieldCheck size={13} /> {sync.configured ? 'Helyi + felhő (Supabase)' : 'Kliensoldali tárolás'} <span>·</span> Szakmai gondoskodás</span><span>{new Intl.DateTimeFormat('hu-HU', { year: 'numeric', month: 'long', day: 'numeric' }).format(new Date(`${localDate()}T12:00:00`))}</span></footer>
     </div>
     {patient && <PatientEditor patient={patient} onClose={() => setPatient(null)} />}
     {notice && <div className="toast no-print" role="status"><CheckCircle2 size={20} />{notice}</div>}

@@ -1,7 +1,9 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react';
 import type { ReactNode } from 'react';
 import type { AppData } from '../types/types';
-import { emptyData, readStoredData, writeStoredData } from '../lib/data';
+import { createSupabaseCloud, DataStore } from '../lib/db';
+import type { SyncStatus } from '../lib/db';
+import { supabase } from '../lib/supabase';
 
 interface AppContextValue {
   data: AppData;
@@ -10,20 +12,23 @@ interface AppContextValue {
   storageError: string;
   notice: string;
   notify: (message: string) => void;
+  /** Cloud sync state for the header badge and the settings page. */
+  sync: SyncStatus;
+  /** Unified data service: async CRUD repositories, sync and authentication. */
+  db: DataStore;
 }
 const AppContext = createContext<AppContextValue | null>(null);
 
+/**
+ * Loads LocalStorage synchronously on mount (instant UI, works offline). When Supabase is
+ * configured and a user is signed in, the store then pulls/merges the cloud data in the background.
+ */
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [initial] = useState(() => {
-    try { return { data: readStoredData(localStorage), error: '' }; }
-    catch (error) {
-      return { data: emptyData(), error: `A helyi adatok nem tölthetők be. A meglévő tárolót nem írjuk felül. ${error instanceof Error ? error.message : String(error)}` };
-    }
-  });
-  const [data, setData] = useState(initial.data);
-  const [storageError, setStorageError] = useState(initial.error);
-  const [blocked, setBlocked] = useState(Boolean(initial.error));
+  const [db] = useState(() => new DataStore(localStorage, supabase ? createSupabaseCloud(supabase) : null));
+  const snapshot = useSyncExternalStore(db.subscribe, db.getSnapshot);
   const [notice, setNotice] = useState('');
+
+  useEffect(() => db.start(), [db]);
 
   useEffect(() => {
     if (!notice) return;
@@ -31,27 +36,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => clearTimeout(timeout);
   }, [notice]);
 
-  // Persist before updating the UI: a failed write never looks like a successful save.
-  function persist(next: AppData): boolean {
-    try {
-      writeStoredData(localStorage, next);
-      setData(next);
-      setStorageError('');
-      setBlocked(false);
-      return true;
-    } catch (error) {
-      setStorageError(`A mentés sikertelen; a módosítás nem lett tárolva. Ellenőrizd a böngésző tárhelyét és készíts biztonsági mentést. ${error instanceof Error ? error.message : String(error)}`);
-      return false;
-    }
-  }
-  function update(transform: (current: AppData) => AppData): boolean {
-    if (blocked) {
-      setStorageError(`${initial.error} A folytatáshoz importálj érvényes mentést az Adatkezelés oldalon.`);
-      return false;
-    }
-    return persist(transform(data));
-  }
-  return <AppContext.Provider value={{ data, update, replace: persist, storageError, notice, notify: setNotice }}>{children}</AppContext.Provider>;
+  return <AppContext.Provider value={{
+    data: snapshot.data,
+    update: transform => db.update(transform),
+    replace: next => db.replace(next),
+    storageError: snapshot.storageError,
+    notice, notify: setNotice,
+    sync: snapshot.sync,
+    db,
+  }}>{children}</AppContext.Provider>;
 }
 
 export function useApp(): AppContextValue {
