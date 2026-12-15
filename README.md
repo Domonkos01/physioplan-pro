@@ -21,7 +21,8 @@ npm run preview
 
 ## Funkciók
 
-- Áttekintő: aktív páciensek, mai dátumra kiadott tervek, heti tervaktivitás, gyakori diagnózisok, globális páciens- és gyakorlatkeresés.
+- Áttekintő: aktív páciensek, mai dátumra kiadott tervek, mai időpontok, heti tervaktivitás, gyakori diagnózisok, globális páciens- és gyakorlatkeresés.
+- Naptár: havi, heti és napi nézet; szűrés típus vagy páciens szerint; időpontok és páciens nélküli események rögzítése, átfedésjelzés és napirend közvetlen páciens- és tornatervműveletekkel. Az időpontok a böngésző helyi időzónájában jelennek meg.
 - Páciens: alapadatok, anamnézis, VAS 1–10, Red Flags, aktív/passzív ROM, MRC izomerő 0–5, klinikai tesztek, explicit mozgáskorlátozások és archiválás.
 - Gyakorlatbank: 36 magyar mintagyakorlat, testtáj/típus/eszköz szűrők, részletes kivitelezés, dózisjavaslat, progresszió, regresszió és ellenjavallatok. Saját gyakorlat létrehozható és szerkeszthető; a beépített minták saját változata másolatként menthető.
 - Tervösszeállító: páciens, gyógytornász, dátum, sorozat/ismétlés/kitartás/pihenő/heti gyakoriság, egyéni megjegyzések és fel/le rendezés. Mentett tervek szerkeszthetők és megerősítéssel törölhetők.
@@ -58,7 +59,8 @@ Működés (local-first, [`src/lib/db.ts`](./src/lib/db.ts)):
 - Első bejelentkezéskor a meglévő helyi adatok feltöltődnek. Más fiókhoz tartozó, még szinkronizálatlan helyi adatokat az alkalmazás nem keveri össze; ilyenkor hibát jelez.
 - A fejléc jelvénye mutatja az állapotot: „Felhőben szinkronizálva”, „Szinkronizálás…” vagy „Offline mód”.
 - A JSON-import a felhőben is lecseréli az adatokat. Közös gépen használd a „Kijelentkezés és helyi másolat törlése” gombot.
-- A `notes` (kezelési jegyzetek) és `events` (időpontok) gyűjtemények adatrétege és sémája elkészült, felhasználói felületük még nincs.
+- Az időpontok a Naptárban kezelhetők; a `notes` (kezelési jegyzetek) gyűjteményhez még nincs külön felület.
+- Meglévő Supabase-projektnél futtasd újra a frissített [`supabase_schema.sql`](./supabase_schema.sql) fájlt a páciens nélküli események szinkronizálása előtt. A migráció nem módosítja a meglévő időpontokat.
 
 GitHub Pages esetén a `VITE_*` változókat build időben kell megadni (például GitHub Actions secretként a `npm run build` lépés környezetében).
 

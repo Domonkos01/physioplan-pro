@@ -393,7 +393,7 @@ export class DataStore {
       const dirty = new Set(Object.keys(this.meta.outbox));
       const parents = [...data.plans.filter(item => dirty.has(keyOf('plans', item.id))),
         ...data.notes.filter(item => dirty.has(keyOf('notes', item.id))),
-        ...data.events.filter(item => dirty.has(keyOf('events', item.id)))].map(item => keyOf('patients', item.patientId));
+        ...data.events.filter(item => item.patientId !== '' && dirty.has(keyOf('events', item.id)))].map(item => keyOf('patients', item.patientId));
       this.writeMeta(this.markDirty(this.meta, parents));
       await this.flush(userId);
     }
@@ -566,11 +566,11 @@ const mappers: { [C in Collection]: { toRow(item: EntityMap[C], userId: string):
   events: {
     order: 'starts_at',
     toRow: (e, userId) => ({
-      user_id: userId, id: e.id, patient_id: e.patientId, event_type: e.type, title: e.title, starts_at: e.startsAt,
+      user_id: userId, id: e.id, patient_id: e.patientId || null, event_type: e.type, title: e.title, starts_at: e.startsAt,
       duration_minutes: e.durationMinutes, notes: e.notes, created_at: e.createdAt, updated_at: e.updatedAt,
     }),
     fromRow: r => ({
-      id: r.id, patientId: r.patient_id, type: r.event_type, title: r.title, startsAt: iso(r.starts_at),
+      id: r.id, patientId: r.patient_id ?? '', type: r.event_type, title: r.title, startsAt: iso(r.starts_at),
       durationMinutes: r.duration_minutes, notes: r.notes, createdAt: iso(r.created_at), updatedAt: iso(r.updated_at),
     }),
   },

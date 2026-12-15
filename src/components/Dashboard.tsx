@@ -2,6 +2,7 @@ import { ArrowDownToLine, ArrowRight, ArrowUpRight, BookOpen, CalendarDays, Clip
 import { useApp } from '../context/AppContext';
 import { BODY_AREAS } from '../types/types';
 import type { Page, Patient, Plan } from '../types/types';
+import { eventsOnDay } from '../lib/calendar';
 import { downloadBackup, formatDate, hasRedFlags, localDate } from '../lib/data';
 import { EmptyState, ExerciseArt } from './UI';
 
@@ -17,6 +18,7 @@ export function Dashboard({ navigate, addPatient, editPatient, startPlan, openPl
   const { data, notify } = useApp();
   const active = data.patients.filter(patient => patient.active);
   const today = data.plans.filter(plan => plan.date === localDate());
+  const appointments = eventsOnDay(data.events, new Date());
   const diagnoses = Object.entries(active.reduce<Record<string, number>>((counts, patient) => {
     const diagnosis = patient.diagnosis.trim();
     if (diagnosis) counts[diagnosis] = (counts[diagnosis] ?? 0) + 1;
@@ -44,6 +46,7 @@ export function Dashboard({ navigate, addPatient, editPatient, startPlan, openPl
       {[
         { label: 'Aktív páciensek', value: active.length, icon: Users, badge: 'Páciensnyilvántartás', tone: 'teal', action: () => navigate('patients') },
         { label: 'Ma kiadott tervek', value: today.length, icon: ClipboardList, badge: `${formatDate(localDate())}`, tone: 'blue', action: () => navigate('plans') },
+        { label: 'Mai időpontok', value: appointments.length, icon: CalendarDays, badge: 'Naptár megnyitása', tone: 'teal', action: () => navigate('calendar') },
         { label: 'Gyakorlat a bankban', value: data.exercises.length, icon: BookOpen, badge: `${data.exercises.filter(ex => ex.custom).length} saját gyakorlat`, tone: 'purple', action: () => navigate('exercises') },
       ].map(stat => <button className="stat-card" key={stat.label} onClick={stat.action}><div className="stat-top"><span className={`stat-icon ${stat.tone}`}><stat.icon size={21} /></span><ArrowUpRight size={18} /></div><span className="stat-value">{stat.value}<span>{stat.label}</span></span><small>{stat.badge}</small></button>)}
     </section>

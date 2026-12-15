@@ -115,6 +115,7 @@ export type EventType = typeof EVENT_TYPES[number];
 /** A scheduled or completed therapy appointment. */
 export interface TherapyEvent {
   id: string;
+  /** Empty for an appointment without an attached patient. */
   patientId: string;
   type: EventType;
   title: string;
@@ -135,4 +136,4 @@ export interface AppData {
   therapist: Therapist;
 }
 
-export type Page = 'dashboard' | 'patients' | 'exercises' | 'builder' | 'plans' | 'settings';
+export type Page = 'dashboard' | 'patients' | 'calendar' | 'exercises' | 'builder' | 'plans' | 'settings';

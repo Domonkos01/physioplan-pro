@@ -49,7 +49,7 @@ export const dataSchema: z.ZodType<AppData> = z.object({
     id, patientId: id, date, text: z.string().trim().min(1).max(20000), createdAt: timestamp, updatedAt: timestamp,
   })).max(100000),
   events: z.array(z.object({
-    id, patientId: id, type: z.enum(EVENT_TYPES), title: requiredText, startsAt: timestamp,
+    id, patientId: z.string().max(100), type: z.enum(EVENT_TYPES), title: requiredText, startsAt: timestamp,
     durationMinutes: z.number().int().min(1).max(1440), notes: text, createdAt: timestamp, updatedAt: timestamp,
   })).max(100000),
   therapist: z.object({ name: text, contact: text }),
@@ -60,7 +60,7 @@ export const dataSchema: z.ZodType<AppData> = z.object({
     }
   }
   const patients = new Set(data.patients.map(patient => patient.id));
-  for (const item of [...data.notes, ...data.events]) {
+  for (const item of [...data.notes, ...data.events.filter(event => event.patientId !== '')]) {
     if (!patients.has(item.patientId)) ctx.addIssue({ code: 'custom', message: 'A jegyzethez / időponthoz tartozó páciens hiányzik.' });
   }
   data.plans.forEach(plan => {

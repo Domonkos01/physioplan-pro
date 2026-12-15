@@ -31,7 +31,7 @@ class FakeCloud implements CloudAdapter {
     this.beforeUpsert?.();
     if (table === 'profile') { this.therapist = structuredClone(items[0] as AppData['therapist']); return; }
     for (const item of items as { id: string; patientId?: string }[]) {
-      if (item.patientId !== undefined && table !== 'patients' && !this.tables.patients.has(item.patientId)) {
+      if (item.patientId !== undefined && !(table === 'events' && item.patientId === '') && !this.tables.patients.has(item.patientId)) {
         throw new CloudError('foreign key violation', '23503');
       }
       this.tables[table].set(item.id, structuredClone(item));
@@ -67,6 +67,18 @@ describe('DataStore (local-first sync)', () => {
     expect(new DataStore(storage, null).data.patients.map(p => p.name)).toEqual(['Helyi Anna']);
     await store.sync();
     expect(storage.getItem(SYNC_META_KEY)).toContain('patients:');
+  });
+
+  it('round-trips an unbound event without weakening validation of attached events', async () => {
+    const { storage, cloud, store } = setup();
+    const now = new Date().toISOString();
+    const event = { id: 'personal', patientId: '', type: 'Egyéb' as const, title: 'Ebédszünet', startsAt: now, durationMinutes: 45, notes: '', createdAt: now, updatedAt: now };
+    await store.events.save(event);
+    expect(await new DataStore(storage, null).events.get(event.id)).toEqual(event);
+    await store.sync();
+    expect(await cloud.fetchAll()).toMatchObject({ events: [event] });
+    expect(await store.events.get(event.id)).toEqual(event);
+    await expect(store.events.save({ ...event, patientId: 'missing' })).rejects.toThrow('páciens hiányzik');
   });
 
   it('uploads existing local data on first link and seeds an empty account', async () => {

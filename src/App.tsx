@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Activity, ArrowRight, BookOpen, CheckCircle2, ChevronRight, ClipboardList, HeartPulse, LayoutDashboard, Menu, Plus, Search, Settings2, ShieldCheck, Users, X } from 'lucide-react';
+import { Activity, ArrowRight, BookOpen, CalendarDays, CheckCircle2, ChevronRight, ClipboardList, HeartPulse, LayoutDashboard, Menu, Plus, Search, Settings2, ShieldCheck, Users, X } from 'lucide-react';
 import { useApp } from './context/AppContext';
 import type { Page, Patient, Plan } from './types/types';
 import { localDate, newPatient } from './lib/data';
 import { Dashboard } from './components/Dashboard';
 import { PatientEditor, Patients } from './components/Patients';
+import { Calendar } from './components/Calendar';
 import { ExerciseLibrary } from './components/Exercises';
 import { PlanBuilder } from './components/PlanBuilder';
 import { Handout, PlanList } from './components/Handout';
@@ -14,6 +15,7 @@ import { Modal, SyncBadge } from './components/UI';
 const navigation = [
   { page: 'dashboard', label: 'Áttekintés', icon: LayoutDashboard },
   { page: 'patients', label: 'Páciensek', icon: Users },
+  { page: 'calendar', label: 'Naptár', icon: CalendarDays },
   { page: 'exercises', label: 'Gyakorlatbank', icon: BookOpen },
   { page: 'builder', label: 'Tervösszeállító', icon: Activity },
   { page: 'plans', label: 'Mentett tervek', icon: ClipboardList },
@@ -24,6 +26,7 @@ export default function App() {
   const [page, setPage] = useState<Page>('dashboard');
   const [patient, setPatient] = useState<Patient | null>(null);
   const [plan, setPlan] = useState<Plan | null>(null);
+  const [plansPatientId, setPlansPatientId] = useState<string>();
   const [builder, setBuilder] = useState<{ key: string; patientId?: string; existingPlan?: Plan }>({ key: 'initial' });
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -38,14 +41,14 @@ export default function App() {
   }, [page]);
   const currentLabel = page === 'settings' ? 'Adatkezelés' : navigation.find(item => item.page === page)?.label;
   function performNavigate(next: Page) {
-    setPage(next); setPlan(null); setExerciseId(undefined); setMenuOpen(false); window.scrollTo({ top: 0 });
+    setPage(next); setPlan(null); setPlansPatientId(undefined); setExerciseId(undefined); setMenuOpen(false); window.scrollTo({ top: 0 });
   }
   function guarded(action: () => void) {
     if (page === 'builder') setConfirmLeave(() => action);
     else action();
   }
   function navigate(next: Page) {
-    if (next === page && !plan) { setMenuOpen(false); return; }
+    if (next === page && !plan && !plansPatientId) { setMenuOpen(false); return; }
     guarded(() => performNavigate(next));
   }
   function startPlan(patientId?: string, existingPlan?: Plan) {
@@ -67,9 +70,10 @@ export default function App() {
       <main>{storageError && <div className="storage-error no-print" role="alert"><strong>Adattárolási hiba</strong><p>{storageError}</p><button className="text-btn" onClick={() => navigate('settings')}>Adatkezelés megnyitása <ArrowRight size={14} /></button></div>}
         {page === 'dashboard' && <Dashboard navigate={navigate} addPatient={() => setPatient(newPatient())} editPatient={setPatient} startPlan={startPlan} openPlan={openPlan} />}
         {page === 'patients' && <Patients onAdd={() => setPatient(newPatient())} onEdit={setPatient} onPlan={startPlan} />}
+        {page === 'calendar' && <Calendar onEditPatient={setPatient} onStartPlan={startPlan} onShowPlans={id => { performNavigate('plans'); setPlansPatientId(id); }} />}
         {page === 'exercises' && <ExerciseLibrary key={exerciseId ?? 'library'} initialExerciseId={exerciseId} />}
         {page === 'builder' && <PlanBuilder key={builder.key} patientId={builder.patientId} existingPlan={builder.existingPlan} onAddPatient={() => setPatient(newPatient())} onSaved={saved => { setPage('plans'); setPlan(saved); window.scrollTo({ top: 0 }); }} />}
-        {page === 'plans' && (plan ? <Handout plan={plan} onBack={() => setPlan(null)} onEdit={() => startPlan(plan.patientId, plan)} /> : <PlanList onOpen={openPlan} onCreate={() => startPlan()} />)}
+        {page === 'plans' && (plan ? <Handout plan={plan} onBack={() => setPlan(null)} onEdit={() => startPlan(plan.patientId, plan)} /> : <PlanList key={plansPatientId ?? 'all'} patientId={plansPatientId} onClearPatient={() => setPlansPatientId(undefined)} onOpen={openPlan} onCreate={() => startPlan(plansPatientId)} />)}
         {page === 'settings' && <Settings />}
       </main><footer className="app-footer no-print"><span>© {new Date().getFullYear()} PhysioPlan Pro</span><span><ShieldCheck size={13} /> {sync.configured ? 'Helyi + felhő (Supabase)' : 'Kliensoldali tárolás'} <span>·</span> Szakmai gondoskodás</span><span>{new Intl.DateTimeFormat('hu-HU', { year: 'numeric', month: 'long', day: 'numeric' }).format(new Date(`${localDate()}T12:00:00`))}</span></footer>
     </div>

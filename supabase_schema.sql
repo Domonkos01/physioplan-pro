@@ -130,7 +130,7 @@ create index if not exists notes_user_patient_date_idx on public.notes (user_id,
 create table if not exists public.events (
   user_id          uuid not null default auth.uid() references auth.users (id) on delete cascade,
   id               text not null check (char_length(id) between 1 and 100),
-  patient_id       text not null,
+  patient_id       text,
   event_type       text not null check (event_type in ('Kezelés', 'Felmérés', 'Kontroll', 'Egyéb')),
   title            text not null check (char_length(btrim(title)) between 1 and 500),
   starts_at        timestamptz not null,
@@ -141,6 +141,7 @@ create table if not exists public.events (
   primary key (user_id, id),
   foreign key (user_id, patient_id) references public.patients (user_id, id) on delete cascade
 );
+alter table public.events alter column patient_id drop not null;
 create index if not exists events_user_starts_idx on public.events (user_id, starts_at);
 create index if not exists events_user_patient_idx on public.events (user_id, patient_id);
 
