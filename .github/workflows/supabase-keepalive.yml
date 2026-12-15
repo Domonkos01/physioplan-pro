@@ -18,6 +18,9 @@ jobs:
         run: |
           RAW_URL="${URL_A:-$URL_B}"
           API_KEY="${KEY_A:-$KEY_B}"
+
+          RAW_URL=$(printf '%s' "$RAW_URL" | sed 's/^[A-Z0-9_]*=//' | tr -d '\r\n"'\'' ')
+          API_KEY=$(printf '%s' "$API_KEY" | sed 's/^[A-Z0-9_]*=//' | tr -d '\r\n"'\'' ')
           BASE_URL="${RAW_URL%/}"
 
           if [ -z "$BASE_URL" ] || [ -z "$API_KEY" ]; then
@@ -25,6 +28,19 @@ jobs:
             exit 1
           fi
 
-          curl --fail --silent --show-error \
-            "${BASE_URL}/rest/v1/exercises?select=id&limit=1" \
-            -H "apikey: ${API_KEY}"
+          if [[ "$API_KEY" == eyJ* ]]; then
+            HTTP_CODE=$(curl -s -o /tmp/resp.txt -w "%{http_code}" \
+              "${BASE_URL}/rest/v1/exercises?select=id&limit=1" \
+              -H "apikey: ${API_KEY}" \
+              -H "Authorization: Bearer ${API_KEY}")
+          else
+            HTTP_CODE=$(curl -s -o /tmp/resp.txt -w "%{http_code}" \
+              "${BASE_URL}/rest/v1/exercises?select=id&limit=1" \
+              -H "apikey: ${API_KEY}")
+          fi
+
+          echo "Supabase HTTP valasz: $HTTP_CODE"
+          if [ "$HTTP_CODE" -lt 200 ] || [ "$HTTP_CODE" -ge 300 ]; then
+            cat /tmp/resp.txt
+            exit 1
+          fi
