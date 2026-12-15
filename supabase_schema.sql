@@ -140,6 +140,14 @@ alter table public.notes
   add constraint notes_canvas_size_check check (pg_column_size(canvas_data) <= 524288),
   drop constraint if exists notes_checklist_array_check,
   add constraint notes_checklist_array_check check (jsonb_typeof(checklist) = 'array');
+alter table public.notes
+  add column if not exists vas_score integer null,
+  add column if not exists rom_note text not null default '';
+alter table public.notes
+  drop constraint if exists notes_vas_score_check,
+  add constraint notes_vas_score_check check (vas_score is null or vas_score between 0 and 10),
+  drop constraint if exists notes_rom_note_check,
+  add constraint notes_rom_note_check check (char_length(rom_note) <= 500);
 create index if not exists notes_user_patient_date_idx on public.notes (user_id, patient_id, note_date desc);
 
 -- -----------------------------------------------------------------------------

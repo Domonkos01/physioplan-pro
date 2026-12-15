@@ -2,9 +2,10 @@ import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Cloud, CloudOff, Download, HardDrive, LockKeyhole, LogIn, LogOut, RefreshCw, Save, ShieldCheck, Upload, UserPlus } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { downloadBackup, parseBackup } from '../lib/data';
+import { downloadBackup, localDate, parseBackup } from '../lib/data';
 import type { AppData } from '../types/types';
 import { Field, Modal, SyncBadge } from './UI';
+import { ExcelExportButton } from './ExcelExportButton';
 
 /** Supabase account + sync controls. Without configuration it explains how to enable the cloud. */
 function CloudSyncPanel() {
@@ -57,6 +58,8 @@ function CloudSyncPanel() {
 export function Settings() {
   const { data, update, replace, notify, sync } = useApp();
   const [therapist, setTherapist] = useState(data.therapist);
+  const [exportMonth, setExportMonth] = useState('');
+  const months = [...new Set([localDate().slice(0, 7), ...data.events.map(event => localDate(new Date(event.startsAt)).slice(0, 7))])].sort().reverse();
   const [pending, setPending] = useState<AppData | null>(null);
   const [error, setError] = useState('');
   const input = useRef<HTMLInputElement>(null);
@@ -71,6 +74,15 @@ export function Settings() {
   }
   return <div className="page-content settings-page"><div className="page-heading"><div><div className="eyebrow">HELYI ADATOK, TELJES KONTROLL</div><h1>Adatkezelés és beállítások</h1><p>A praxisod adatai a te kezedben maradnak.</p></div><span className="badge badge-teal"><ShieldCheck size={14} /> {sync.configured ? 'Helyi elsődleges tárolás + felhő' : 'Kliensoldali adattárolás'}</span></div>
     <CloudSyncPanel />
+    <section className="panel backup-card">
+      <h2>Excel munkafüzet export (.xlsx)</h2>
+      <p>A kiválasztott hónap csak az időpontokat szűri. A többi munkalap a teljes páciensnyilvántartást, gyakorlatbankot és tornatervlistát tartalmazza.</p>
+      <Field label="Időpontok exportálási időszaka"><select value={exportMonth} onChange={event => setExportMonth(event.target.value)}>
+        <option value="">Összes időszak</option>
+        {months.map(month => <option key={month}>{month}</option>)}
+      </select></Field>
+      <ExcelExportButton month={exportMonth} label="Excel-munkafüzet letöltése" />
+    </section>
     <section className="panel"><div className="section-heading"><div><h2>Gyógytornász profilja</h2><p>Az új tervek és az átadási lapok alapértelmezett adatai.</p></div><span className="stat-icon teal"><Save size={20} /></span></div><form onSubmit={e => { e.preventDefault(); if (update(current => ({ ...current, therapist }))) notify('A gyógytornász profilja elmentve.'); }}><div className="form-grid"><Field label="Gyógytornász neve"><input value={therapist.name} onChange={e => setTherapist({ ...therapist, name: e.target.value })} placeholder="Teljes név" /></Field><Field label="Elérhetőség"><input value={therapist.contact} onChange={e => setTherapist({ ...therapist, contact: e.target.value })} placeholder="Telefonszám vagy e-mail" /></Field></div><button className="btn btn-primary mt-5" type="submit"><Save size={16} /> Profil mentése</button></form></section>
     <div className="backup-grid"><section className="panel backup-card"><span className="stat-icon teal"><Download size={24} /></span><h2>Biztonsági mentés</h2><p>Az összes páciens, státuszlap, gyakorlat és terv letöltése egyetlen JSON-fájlba.</p><div className="backup-counts"><span>{data.patients.length} páciens</span><span>{data.exercises.length} gyakorlat</span><span>{data.plans.length} terv</span></div><button className="btn btn-primary" onClick={() => { downloadBackup(data); notify('A JSON biztonsági mentés letöltése elindult.'); }}><Download size={17} /> JSON mentés letöltése</button></section>
     <section className="panel backup-card"><span className="stat-icon blue"><Upload size={24} /></span><h2>Mentés visszaállítása</h2><p>Vidd át az adataidat másik eszközre, vagy állíts vissza egy korábbi PhysioPlan mentést.</p><p className="small-text muted">Az import teljesen lecseréli a jelenlegi adatokat. Előtte készíts biztonsági mentést.</p><input hidden ref={input} type="file" accept=".json,application/json" onChange={e => { void importFile(e.target.files?.[0]); }} /><button className="btn btn-secondary" onClick={() => input.current?.click()}><Upload size={17} /> JSON mentés importálása</button></section></div>

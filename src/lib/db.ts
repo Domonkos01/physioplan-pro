@@ -595,12 +595,14 @@ const mappers: { [C in Collection]: { toRow(item: EntityMap[C], userId: string):
     toRow: (n, userId) => ({
       user_id: userId, id: n.id, patient_id: n.patientId || null, note_date: n.date, body: n.text,
       title: n.title, category: n.category, callout: n.callout, checklist: n.checklist, canvas_data: n.canvasData,
+      vas_score: n.vasScore ?? null, rom_note: n.romNote ?? '',
       created_at: n.createdAt, updated_at: n.updatedAt,
     }),
     fromRow: r => noteSchema.parse({
       id: r.id, patientId: r.patient_id ?? '', date: r.note_date, text: r.body, createdAt: iso(r.created_at), updatedAt: iso(r.updated_at),
       title: r.title ?? undefined, category: r.category ?? undefined, callout: r.callout ?? undefined,
       checklist: r.checklist ?? undefined, canvasData: r.canvas_data ?? undefined,
+      vasScore: r.vas_score ?? null, romNote: r.rom_note ?? '',
     }),
   },
   events: {

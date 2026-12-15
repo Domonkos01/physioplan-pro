@@ -4,6 +4,7 @@ import { useApp } from '../context/AppContext';
 import type { Plan, PlanExercise } from '../types/types';
 import { conflicts, localDate, planItem } from '../lib/data';
 import { ExerciseLibrary } from './Exercises';
+import { PatientHistoryPreview } from './PatientHistoryPreview';
 import { EmptyState, Field, RedFlagAlert } from './UI';
 
 export function PlanBuilder({ patientId, existingPlan, onSaved, onAddPatient }: { patientId?: string; existingPlan?: Plan; onSaved: (plan: Plan) => void; onAddPatient: () => void }) {
@@ -61,7 +62,7 @@ export function PlanBuilder({ patientId, existingPlan, onSaved, onAddPatient }: 
       {error && <div className="alert alert-red" role="alert">{error}</div>}
       <div className="builder-save"><span>A terv mentés után nyomtatható vagy PDF-ként menthető.</span><button type="submit" className="btn btn-primary"><Save size={17} /> Mentés és átadási lap</button></div>
     </form>
-    <aside className="builder-library"><div className="section-heading"><div><h2>Gyakorlat hozzáadása</h2><p>Válogass a szakmai gyakorlatbankból</p></div><Plus size={20} className="muted" /></div><ExerciseLibrary compact selectedIds={draft.exercises.map(item => item.exercise.id)} onSelect={exercise => {
+    <aside className="builder-library">{patient && <PatientHistoryPreview patientId={patient.id} />}<div className="section-heading"><div><h2>Gyakorlat hozzáadása</h2><p>Válogass a szakmai gyakorlatbankból</p></div><Plus size={20} className="muted" /></div><ExerciseLibrary compact selectedIds={draft.exercises.map(item => item.exercise.id)} onSelect={exercise => {
       if (draft.exercises.length >= 100) { setError('Egy tervben legfeljebb 100 gyakorlat szerepelhet.'); return; }
       setDraft(current => ({ ...current, exercises: [...current.exercises, planItem(exercise)] })); setError('');
     }} /></aside>

@@ -582,6 +582,10 @@ select { cursor: pointer; }
 .cal-switch button { padding: 6px 9px; border-radius: 6px; font-size: 11px; font-weight: 650; color: #536e79; }
 .cal-switch button[aria-pressed="true"] { background: white; color: #097776; box-shadow: 0 1px 5px #25445219; }
 .cal-filters { border-top: 1px solid #e7eef1; }
+.cal-export-panel, .cal-modal-export { display: grid; gap: 8px; }
+.cal-export-panel { margin-bottom: 16px; }
+.cal-export-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 14px; }
+.cal-modal-export { justify-items: start; border-bottom: 1px solid #e7eef1; }
 .cal-filters select { border: 1px solid #e2e9ed; border-radius: 7px; padding: 8px; color: #506474; background: #fff; font-size: 12px; }
 .cal-filters .search-field { flex: 1 1 160px; min-width: 0; }
 .cal-filters .search-field input { min-width: 0; }
@@ -706,6 +710,54 @@ select { cursor: pointer; }
 }
 
 @page { size: A4; margin: 16mm; }
+.patient-name-link { text-align: left; }
+.patient-name-link:hover { color: #087f83; text-decoration: underline; }
+.dossier, .dossier-section { display: grid; gap: 14px; }
+.dossier-header { background: #edf7f6; padding: 16px; border-radius: 10px; overflow-wrap: anywhere; }
+.dossier-header h2 { font-size: 24px; color: #20434e; }
+.dossier-header p { margin: 4px 0; }
+.dossier-actions, .dossier-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+.dossier-header .dossier-actions { margin-top: 12px; }
+.dossier-section h3 { font-size: 16px; color: #20434e; }
+.dossier-progress { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 12px; }
+.dossier-progress > div, .dossier-entry { padding: 12px; border: 1px solid #e3ebef; border-radius: 9px; background: #f9fcfd; overflow-wrap: anywhere; }
+.dossier-progress h4, .history-preview h3 { font-weight: 650; color: #294d5f; }
+.dossier-chart { width: 100%; height: auto; margin: 6px 0; }
+.dossier-chart line { stroke: #d7e5e9; }
+.dossier-chart text { font-size: 11px; fill: #365263; }
+.dossier-chart polyline { fill: none; stroke: #087f83; stroke-width: 2; }
+.dossier-chart circle { fill: #087f83; }
+.dossier-measurements { display: grid; gap: 6px; margin-top: 6px; max-height: 12rem; overflow: auto; }
+.dossier-measurements li { border-top: 1px solid #e3ebef; padding: 5px 0; }
+.dossier-warning .dossier-tags { margin-top: 4px; }
+.dossier-warning .badge, .dossier-rom { white-space: normal; color: #8d2929; }
+.dossier-rom { background: #e9f1f5; color: #274c66; overflow-wrap: anywhere; }
+.dossier-filters { flex-wrap: wrap; justify-self: start; }
+.dossier-timeline { display: grid; gap: 8px; }
+.dossier-entry { display: grid; gap: 5px; justify-items: start; }
+.dossier-entry small, .history-preview small { color: #516c7b; }
+.dossier-board { width: min(100%, 240px); height: auto; border: 1px solid #dee8ed; border-radius: 6px; }
+.history-preview { display: grid; gap: 6px; margin-bottom: 10px; overflow-wrap: anywhere; font-size: 12px; }
+.history-preview details { background: #f3f8fa; border: 1px solid #e0eaef; border-radius: 8px; padding: 9px 10px; }
+.history-preview summary, .dossier-progress summary { cursor: pointer; color: #24606e; font-weight: 650; }
+.history-preview summary svg { display: inline-block; vertical-align: text-bottom; margin: 0 3px; }
+.history-preview-content { display: grid; gap: 9px; margin-top: 9px; }
+.history-preview-content section + section { border-top: 1px solid #e0eaef; padding-top: 8px; }
+.history-preview-content ul { display: grid; gap: 6px; }
+.history-preview-content small { display: block; }
+.history-exercises { list-style: disc; padding-left: 18px; max-height: 7rem; overflow: auto; }
+.history-focus { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; white-space: pre-wrap; }
+.note-measurements { min-width: 0; display: grid; gap: 8px; border: 1px solid #dfeaec; border-radius: 8px; padding: 8px 10px 10px; background: #f7fbfb; }
+.note-measurements legend { font-weight: 650; padding: 0 4px; }
+.note-vas { display: grid; gap: 5px; }
+.note-vas input[type="range"] { width: 100%; padding: 0; accent-color: #087f83; }
+.measurement-teal { background: #dcf4e3; color: #185537; }
+.measurement-amber { background: #fff0cc; color: #744700; }
+.measurement-red { background: #fce4e4; color: #942a2a; }
+@media (max-width: 600px) {
+  .dossier-progress { grid-template-columns: 1fr; }
+}
+
 @media print {
   :root, body { background: #fff; color: #172e38; min-width: 0; font-size: 11pt; }
   .no-print, .sidebar, .topbar, .app-footer, .modal, .toast, .sidebar-overlay { display: none !important; }

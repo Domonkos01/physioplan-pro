@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react';
 import { Activity, ArrowRight, BookOpen, CalendarDays, CheckCircle2, ChevronRight, ClipboardList, HeartPulse, LayoutDashboard, Menu, NotebookPen, Plus, Search, Settings2, ShieldCheck, Users, X } from 'lucide-react';
 import { useApp } from './context/AppContext';
 import type { Page, Patient, Plan } from './types/types';
-import { localDate, newPatient } from './lib/data';
+import { localDate, newNote, newPatient } from './lib/data';
 import { Dashboard } from './components/Dashboard';
 import { PatientEditor, Patients } from './components/Patients';
 import { Calendar } from './components/Calendar';
+import { PatientDossier } from './components/PatientDossier';
 import { NotesCanvas } from './components/NotesCanvas';
 import { ExerciseLibrary } from './components/Exercises';
 import { PlanBuilder } from './components/PlanBuilder';
@@ -24,9 +25,13 @@ const navigation = [
 ] as const;
 
 export default function App() {
-  const { data, notice, storageError, sync } = useApp();
+  const { data, notice, storageError, sync, update } = useApp();
   const [page, setPage] = useState<Page>('dashboard');
   const [notesPatientId, setNotesPatientId] = useState<string>();
+  const [noteId, setNoteId] = useState<string>();
+  const [calendarPatientId, setCalendarPatientId] = useState<string>();
+  const [dossierId, setDossierId] = useState<string>();
+  const dossierPatient = data.patients.find(item => item.id === dossierId);
   const [patient, setPatient] = useState<Patient | null>(null);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [plansPatientId, setPlansPatientId] = useState<string>();
@@ -45,6 +50,7 @@ export default function App() {
   const currentLabel = page === 'settings' ? 'Adatkezelés' : navigation.find(item => item.page === page)?.label;
   function performNavigate(next: Page) {
     setNotesPatientId(undefined);
+    setNoteId(undefined); setCalendarPatientId(undefined); setDossierId(undefined);
     setPage(next); setPlan(null); setPlansPatientId(undefined); setExerciseId(undefined); setMenuOpen(false); window.scrollTo({ top: 0 });
   }
   function guarded(action: () => void) {
@@ -55,9 +61,9 @@ export default function App() {
     if (next === page && !plan && !plansPatientId && !notesPatientId) { setMenuOpen(false); return; }
     guarded(() => performNavigate(next));
   }
-  function openNotes(patientId: string) {
+  function openNotes(patientId: string, selectedNoteId?: string) {
     setPatient(null);
-    guarded(() => { performNavigate('notes'); setNotesPatientId(patientId); });
+    guarded(() => { performNavigate('notes'); setNotesPatientId(patientId); setNoteId(selectedNoteId); });
   }
   function startPlan(patientId?: string, existingPlan?: Plan) {
     guarded(() => {
@@ -77,15 +83,26 @@ export default function App() {
     <div className="main-shell"><header className="topbar no-print"><div className="flex items-center gap-3"><button className="icon-btn mobile-menu" aria-label="Menü megnyitása" onClick={() => setMenuOpen(true)}><Menu size={22} /></button><span className="breadcrumb"><span>Munkaterület</span><ChevronRight size={14} /><strong>{plan ? 'Átadási lap' : currentLabel}</strong></span></div><div className="topbar-right"><button className="global-search" aria-label="Gyorskeresés" onClick={() => setSearchOpen(true)}><Search size={17} /><span>Gyorskeresés...</span><kbd>Keresés</kbd></button><span className="topbar-divider" /><SyncBadge onClick={() => navigate('settings')} /><button className="top-avatar" aria-label="Profil és beállítások" onClick={() => navigate('settings')}>{data.therapist.name ? data.therapist.name[0] : 'GY'}</button></div></header>
       <main>{storageError && <div className="storage-error no-print" role="alert"><strong>Adattárolási hiba</strong><p>{storageError}</p><button className="text-btn" onClick={() => navigate('settings')}>Adatkezelés megnyitása <ArrowRight size={14} /></button></div>}
         {page === 'dashboard' && <Dashboard navigate={navigate} addPatient={() => setPatient(newPatient())} editPatient={setPatient} startPlan={startPlan} openPlan={openPlan} />}
-        {page === 'patients' && <Patients onAdd={() => setPatient(newPatient())} onEdit={setPatient} onPlan={startPlan} onNotes={openNotes} />}
-        {page === 'calendar' && <Calendar onEditPatient={setPatient} onStartPlan={startPlan} onShowPlans={id => { performNavigate('plans'); setPlansPatientId(id); }} />}
-        {page === 'notes' && <NotesCanvas key={notesPatientId ?? 'all'} initialPatientId={notesPatientId} />}
+        {page === 'patients' && <Patients onAdd={() => setPatient(newPatient())} onEdit={setPatient} onPlan={startPlan} onNotes={openNotes} onDossier={setDossierId} />}
+        {page === 'calendar' && <Calendar initialPatientId={calendarPatientId} onEditPatient={setPatient} onStartPlan={startPlan} onShowPlans={id => { performNavigate('plans'); setPlansPatientId(id); }} />}
+        {page === 'notes' && <NotesCanvas key={JSON.stringify([notesPatientId, noteId])} initialPatientId={notesPatientId} initialNoteId={noteId} />}
         {page === 'exercises' && <ExerciseLibrary key={exerciseId ?? 'library'} initialExerciseId={exerciseId} />}
         {page === 'builder' && <PlanBuilder key={builder.key} patientId={builder.patientId} existingPlan={builder.existingPlan} onAddPatient={() => setPatient(newPatient())} onSaved={saved => { setPage('plans'); setPlan(saved); window.scrollTo({ top: 0 }); }} />}
         {page === 'plans' && (plan ? <Handout plan={plan} onBack={() => setPlan(null)} onEdit={() => startPlan(plan.patientId, plan)} /> : <PlanList key={plansPatientId ?? 'all'} patientId={plansPatientId} onClearPatient={() => setPlansPatientId(undefined)} onOpen={openPlan} onCreate={() => startPlan(plansPatientId)} />)}
         {page === 'settings' && <Settings />}
       </main><footer className="app-footer no-print"><span>© {new Date().getFullYear()} PhysioPlan Pro</span><span><ShieldCheck size={13} /> {sync.configured ? 'Helyi + felhő (Supabase)' : 'Kliensoldali tárolás'} <span>·</span> Szakmai gondoskodás</span><span>{new Intl.DateTimeFormat('hu-HU', { year: 'numeric', month: 'long', day: 'numeric' }).format(new Date(`${localDate()}T12:00:00`))}</span></footer>
     </div>
+    {dossierPatient && <PatientDossier key={dossierPatient.id} patient={dossierPatient}
+      onClose={() => setDossierId(undefined)}
+      onAppointment={() => { performNavigate('calendar'); setCalendarPatientId(dossierPatient.id); }}
+      onNote={note => {
+        if (note) { openNotes(dossierPatient.id, note.id); return; }
+        const created = newNote(dossierPatient.id);
+        if (update(current => ({ ...current, notes: [created, ...current.notes] }))) openNotes(dossierPatient.id, created.id);
+      }}
+      onPlan={() => startPlan(dossierPatient.id)}
+      onOpenPlan={selected => { performNavigate('plans'); setPlansPatientId(dossierPatient.id); setPlan(selected); }}
+      onEdit={() => { setDossierId(undefined); setPatient(dossierPatient); }} />}
     {patient && <PatientEditor patient={patient} onClose={() => setPatient(null)} onNotes={openNotes} />}
     {notice && <div className="toast no-print" role="status"><CheckCircle2 size={20} />{notice}</div>}
     {confirmLeave && <Modal title="Elhagyod a tervösszeállítót?" onClose={() => setConfirmLeave(null)}><div className="form-section"><p>A még nem mentett változtatások elvesznek. Maradj itt és mentsd a tervet, vagy folytasd mentés nélkül.</p></div><div className="modal-footer"><button className="btn btn-secondary" onClick={() => setConfirmLeave(null)}>Maradok</button><button className="btn btn-danger" onClick={() => { const action = confirmLeave; setConfirmLeave(null); action(); }}>Elhagyás mentés nélkül</button></div></Modal>}

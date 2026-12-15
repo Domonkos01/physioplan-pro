@@ -119,6 +119,8 @@ export interface PatientNote {
   callout: string;
   checklist: NoteChecklistItem[];
   canvasData: CanvasBoardData;
+  vasScore?: number | null;
+  romNote?: string;
   date: string;
   text: string;
   createdAt: string;

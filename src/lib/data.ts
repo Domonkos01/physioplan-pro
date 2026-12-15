@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { downloadBlob } from './download';
 import { initialExercises } from '../data/initialExercises';
 import { BODY_AREAS, CANVAS_PRESETS, EQUIPMENT, EVENT_TYPES, EXERCISE_TYPES, MOVEMENTS, NOTE_CATEGORIES, RED_FLAG_LABELS } from '../types/types';
 import type { AppData, CanvasBoardData, Exercise, Movement, Patient, PatientNote, PlanExercise, RedFlags } from '../types/types';
@@ -27,6 +28,8 @@ export const noteSchema = z.object({
   title: z.string().max(500).default(''), category: z.enum(NOTE_CATEGORIES).default('Szabad jegyzet'),
   callout: text.default(''), checklist: z.array(z.object({ id, text: z.string().max(500), done: z.boolean() })).default([]),
   canvasData: boardSchema.default(blankBoard),
+  vasScore: z.number().int().min(0).max(10).nullable().optional().default(null),
+  romNote: z.string().max(500).optional().default(''),
 });
 
 export function newNote(patientId = ''): PatientNote {
@@ -171,13 +174,5 @@ export function planItem(exercise: Exercise): PlanExercise {
 }
 
 export function downloadBackup(data: AppData): void {
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `physioplan-mentes-${localDate()}.json`;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  downloadBlob(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }), `physioplan-mentes-${localDate()}.json`);
 }

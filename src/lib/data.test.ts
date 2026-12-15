@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { BODY_AREAS } from '../types/types';
 import { initialExercises } from '../data/initialExercises';
-import { conflicts, dataSchema, emptyData, hasRedFlags, localDate, newNote, newPatient, parseBackup, planItem, readStoredData, STORAGE_KEY, writeStoredData } from './data';
+import { conflicts, dataSchema, emptyData, hasRedFlags, localDate, newNote, newPatient, noteSchema, parseBackup, planItem, readStoredData, STORAGE_KEY, writeStoredData } from './data';
+import { patientHistory } from './patientHistory';
 
 function fixture() {
   const data = emptyData();
@@ -60,7 +61,23 @@ describe('Helyi adatok és biztonsági mentések', () => {
     expect(parseBackup(JSON.stringify({ ...data, notes: [old] })).notes[0]).toEqual({
       ...old, title: '', category: 'Szabad jegyzet', callout: '', checklist: [],
       canvasData: { preset: 'blank', strokes: [], stickies: [], arrows: [] },
+      vasScore: null, romNote: '',
     });
+  });
+  it('distinguishes a recorded zero from an unrecorded VAS and validates measurement bounds', () => {
+    const note = newNote();
+    expect(noteSchema.parse({ ...note, vasScore: 0, romNote: 'Váll flexió: 145°' })).toMatchObject({ vasScore: 0, romNote: 'Váll flexió: 145°' });
+    expect(noteSchema.parse({ ...note, vasScore: 10 }).vasScore).toBe(10);
+    expect(noteSchema.parse({ ...note, vasScore: null }).vasScore).toBeNull();
+    for (const vasScore of [-1, 2.5, 11]) expect(noteSchema.safeParse({ ...note, vasScore }).success).toBe(false);
+    expect(noteSchema.safeParse({ ...note, romNote: 'x'.repeat(501) }).success).toBe(false);
+  });
+  it('sorts patient notes by measurement date, not last edit, and excludes other notes', () => {
+    const newest = { ...newNote('p1'), date: '2026-02-01', updatedAt: '2026-02-01T10:00:00Z' };
+    const older = { ...newNote('p1'), date: '2026-01-01', updatedAt: '2026-03-01T10:00:00Z', vasScore: 0 };
+    const data = { ...emptyData(), notes: [older, newNote(), newNote('p2'), newest] };
+    expect(patientHistory(data, 'p1').notes).toEqual([newest, older]);
+    expect(patientHistory(data, '').notes).toEqual([]);
   });
   it('accepts a standalone drawing with no body text but still rejects unknown patients and invalid coordinates', () => {
     const data = emptyData();

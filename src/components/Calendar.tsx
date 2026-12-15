@@ -5,9 +5,13 @@ import { useApp } from '../context/AppContext';
 import { addDays, eventsOnDay, eventTimeRange, formatTime, hasOverlap, movePeriod, parseLocalStart, searchKey, startOfDay, startOfWeek } from '../lib/calendar';
 import type { CalendarView } from '../lib/calendar';
 import { localDate } from '../lib/data';
+import { downloadEventIcs, downloadEventsIcs } from '../lib/icsExport';
+import type { PrivacyMode } from '../lib/icsExport';
 import { EVENT_TYPES } from '../types/types';
 import type { EventType, Patient, TherapyEvent } from '../types/types';
 import { Field, Modal } from './UI';
+import { PatientHistoryPreview } from './PatientHistoryPreview';
+import { ExcelExportButton } from './ExcelExportButton';
 
 const views = { month: 'Havi nézet', week: 'Heti nézet', day: 'Napi nézet' } satisfies Record<CalendarView, string>;
 const tones = { Kezelés: 'teal', Felmérés: 'blue', Kontroll: 'purple', Egyéb: 'amber' } satisfies Record<EventType, string>;
@@ -21,6 +25,7 @@ const durations = [30, 45, 60, 90];
 const tone = (type: EventType) => `cal-tone-${tones[type]}`;
 
 interface CalendarProps {
+  initialPatientId?: string;
   onEditPatient: (patient: Patient) => void;
   onStartPlan: (patientId: string) => void;
   onShowPlans: (patientId: string) => void;
@@ -28,17 +33,21 @@ interface CalendarProps {
 
 interface Draft {
   event?: TherapyEvent;
+  patientId?: string;
   date: string;
   time: string;
 }
 
-export function Calendar({ onEditPatient, onStartPlan, onShowPlans }: CalendarProps) {
-  const { data } = useApp();
+export function Calendar({ initialPatientId, onEditPatient, onStartPlan, onShowPlans }: CalendarProps) {
+  const { data, notify } = useApp();
   const [selected, setSelected] = useState(() => startOfDay(new Date()));
   const [view, setView] = useState<CalendarView>('month');
   const [type, setType] = useState<EventType | ''>('');
   const [query, setQuery] = useState('');
-  const [draft, setDraft] = useState<Draft | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(() => initialPatientId ? { patientId: initialPatientId, date: localDate(), time: '09:00' } : null);
+  const [privacyMode, setPrivacyMode] = useState<PrivacyMode>('monogram');
+  const [exportScope, setExportScope] = useState<'week' | 'upcoming'>('week');
+  const [icsError, setIcsError] = useState('');
   const todayKey = localDate();
   const selectedKey = localDate(selected);
   const weekStart = startOfWeek(selected);
@@ -72,11 +81,50 @@ export function Calendar({ onEditPatient, onStartPlan, onShowPlans }: CalendarPr
     setDraft({ event, date: localDate(start), time: formatTime(start) });
   }
 
+  async function exportIcs(event?: TherapyEvent) {
+    setIcsError('');
+    const now = new Date();
+    const weekEnd = addDays(weekStart, 7);
+    const events = event ? [event] : filtered.filter(item => {
+      const start = Date.parse(item.startsAt);
+      return exportScope === 'week' ? start >= +weekStart && start < +weekEnd : start >= +now;
+    });
+    if (!events.length) { setIcsError('A választott időszakban nincs a szűrőknek megfelelő időpont.'); return; }
+    if (privacyMode === 'full' && !window.confirm('A teljes export címe és megjegyzése egészségügyi adatokat tartalmazhat. Importálás után az iCloud vagy más naptárszolgáltató is tárolhatja őket. Folytatod?')) return;
+    const options = { privacyMode, patientNames: new Map(data.patients.map(item => [item.id, item.name])), now };
+    try {
+      if (event) await downloadEventIcs(event, options);
+      else await downloadEventsIcs(events, options);
+      notify('A naptárfájl letöltése elindult.');
+    } catch { setIcsError('Nem sikerült elkészíteni a naptárfájlt. Próbáld újra HTTPS-kapcsolaton.'); }
+  }
+
   return <div className="page-content calendar-page">
     <div className="page-heading">
       <div><div className="eyebrow">IDŐPONTOK ÉS NAPIREND</div><h1>Naptár</h1><p>Kezelések, kontrollok és saját események egy helyen.</p></div>
       <button className="btn btn-primary" onClick={() => create(selected)}><Plus size={18} /> Új esemény</button>
     </div>
+    <section className="panel cal-export-panel" aria-label="Naptárexport">
+      <div className="cal-export-controls">
+        <Field label="Naptárexport adatvédelme"><select value={privacyMode} onChange={event => {
+          const value = event.target.value;
+          if (value === 'monogram' || value === 'neutral' || value === 'full') setPrivacyMode(value);
+        }}>
+          <option value="monogram">Monogram (GDPR ajánlott)</option>
+          <option value="neutral">Semleges cím</option>
+          <option value="full">Teljes adat</option>
+        </select></Field>
+        <Field label="Export időszaka"><select value={exportScope} onChange={event => setExportScope(event.target.value === 'week' ? 'week' : 'upcoming')}>
+          <option value="week">Kiválasztott hét</option><option value="upcoming">Összes közelgő időpont</option>
+        </select></Field>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => void exportIcs()}>Heti / Közelgő export (.ics)</button>
+        <ExcelExportButton month={selectedKey.slice(0, 7)} label="Havi Excel (.xlsx)" />
+      </div>
+      <p className="small-text muted">A heti és közelgő export követi a naptár szűrőit. Az Excel az adott hónap összes eseményét tartalmazza; a többi munkalap nem szűrt.</p>
+      {privacyMode === 'full' ? <p className="alert alert-amber" role="status">GDPR-figyelmeztetés: a cím és megjegyzés az iCloudba vagy más naptárszolgáltatóhoz kerülhet.</p>
+        : <p className="small-text muted">A monogram és az időpont nem teszi névtelenné az adatokat. Megosztott naptárhoz válaszd a semleges címet.</p>}
+      {icsError && !draft && <p className="alert alert-red" role="alert">{icsError}</p>}
+    </section>
     <div className="calendar-layout">
       <section className="panel cal-board" aria-label="Naptárnézet">
         <div className="cal-toolbar">
@@ -131,6 +179,7 @@ export function Calendar({ onEditPatient, onStartPlan, onShowPlans }: CalendarPr
             <p className="cal-event-time"><Clock3 size={14} /> {eventTimeRange(event)}</p>
             {patient && <p className="cal-event-patient">{patient.name}</p>}
             {event.notes && <p className="cal-event-notes">{event.notes}</p>}
+            <button type="button" className="text-btn" onClick={() => void exportIcs(event)}>iPhone Naptár (.ics)</button>
             {patient && <div className="cal-patient-actions">
               <button className="text-btn" onClick={() => onEditPatient(patient)}><UserRound size={14} /> Páciens adatlapja</button>
               <button className="text-btn" onClick={() => onStartPlan(patient.id)}><FilePlus2 size={14} /> Új tornaterv</button>
@@ -140,7 +189,8 @@ export function Calendar({ onEditPatient, onStartPlan, onShowPlans }: CalendarPr
         })}
       </aside>
     </div>
-    {draft && <EventEditor draft={draft} onClose={() => setDraft(null)} onSaved={date => { setSelected(date); setDraft(null); }} />}
+    {draft && <EventEditor draft={draft} privacyMode={privacyMode} exportError={icsError} onExport={event => void exportIcs(event)}
+      onClose={() => { setDraft(null); setIcsError(''); }} onSaved={date => { setSelected(date); setDraft(null); }} />}
   </div>;
 }
 
@@ -199,12 +249,16 @@ function Timeline({ view, days, selectedKey, todayKey, onSelect, onCreate, onEdi
   </div>;
 }
 
-function EventEditor({ draft, onClose, onSaved }: { draft: Draft; onClose: () => void; onSaved: (date: Date) => void }) {
+function EventEditor({ draft, onClose, onSaved, privacyMode, exportError, onExport }: {
+  draft: Draft; onClose: () => void; onSaved: (date: Date) => void;
+  privacyMode: PrivacyMode; exportError: string; onExport: (event: TherapyEvent) => void;
+}) {
   const { data, update, notify } = useApp();
   const original = draft.event;
-  const [title, setTitle] = useState(original?.title ?? '');
+  const initialPatient = data.patients.find(patient => patient.id === draft.patientId);
+  const [title, setTitle] = useState(original?.title ?? (initialPatient ? `Kezelés – ${initialPatient.name}`.slice(0, 500) : ''));
   const [type, setType] = useState<EventType>(original?.type ?? 'Kezelés');
-  const [patientId, setPatientId] = useState(original?.patientId ?? '');
+  const [patientId, setPatientId] = useState(original?.patientId ?? draft.patientId ?? '');
   const [query, setQuery] = useState('');
   const [date, setDate] = useState(draft.date);
   const [time, setTime] = useState(draft.time);
@@ -262,6 +316,12 @@ function EventEditor({ draft, onClose, onSaved }: { draft: Draft; onClose: () =>
   }
 
   return <Modal title={original ? 'Időpont szerkesztése' : 'Új esemény'} onClose={onClose}>
+    {original && !deleting && <div className="form-section cal-modal-export">
+      <button type="button" className="btn btn-secondary btn-sm" onClick={() => onExport(original)}>iPhone Naptár (.ics)</button>
+      <p className="small-text muted">A mentett időpontot exportálja a naptárban beállított adatvédelmi móddal.</p>
+      {privacyMode === 'full' && <p className="badge badge-red">GDPR-figyelmeztetés: teljes adat</p>}
+      {exportError && <p className="alert alert-red" role="alert">{exportError}</p>}
+    </div>}
     {deleting ? <>
       <div className="form-section"><p>Biztosan törlöd ezt az eseményt: <strong>{original?.title}</strong>? A művelet nem vonható vissza.</p></div>
       <div className="modal-footer"><button className="btn btn-secondary" onClick={() => setDeleting(false)}>Mégse</button><button className="btn btn-danger" onClick={remove}>Esemény törlése</button></div>
@@ -271,6 +331,7 @@ function EventEditor({ draft, onClose, onSaved }: { draft: Draft; onClose: () =>
         <fieldset className="cal-type-picker"><legend>Eseménytípus</legend>
           <div>{EVENT_TYPES.map(item => <label key={item} className={`cal-tag ${tone(item)}`}><input type="radio" name="calendar-event-type" value={item} checked={type === item} onChange={() => chooseType(item)} />{item}</label>)}</div>
         </fieldset>
+        {selectedPatient && <PatientHistoryPreview patientId={selectedPatient.id} excludeEventId={original?.id} />}
         <div className="form-grid">
           <Field label="Páciens keresése"><input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Keresés név szerint…" /></Field>
           <Field label="Páciens csatolása" hint="Opcionális."><select value={patientId} onChange={event => choosePatient(event.target.value)}>

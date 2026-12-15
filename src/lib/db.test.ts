@@ -108,6 +108,7 @@ it('round-trips all six tables through the Supabase adapter to a fresh local sto
   const notes: AppData['notes'] = ['', p.id].map((patientId, i) => ({
     ...newNote(patientId), id: `note-${i}`, title: `Tábla ${i}`, category: i ? 'Kontroll' : 'Szabad jegyzet',
     text: i ? 'Kezelési szöveg' : '', callout: 'Klinikai fókusz',
+    vasScore: i ? 0 : null, romNote: i ? 'Váll flexió: 145°' : '',
     checklist: [{ id: 'task-1', text: 'Felmérés', done: true }, { id: 'task-2', text: 'Kontroll', done: false }],
     canvasData: {
       preset: i ? 'body-back' : 'body-front',
@@ -144,6 +145,7 @@ it('round-trips all six tables through the Supabase adapter to a fresh local sto
   expect(reader.data.exercises).toHaveLength(103);
   expect(new Map(reader.data.exercises.map(item => [item.id, item]))).toEqual(new Map(expectedExercises.map(item => [item.id, item])));
   expect(rows.get('exercises')?.size).toBe(103);
+  expect(rows.get('notes')?.get('note-1')).toMatchObject({ vas_score: 0, rom_note: 'Váll flexió: 145°' });
 });
 
 describe('DataStore (local-first sync)', () => {
@@ -261,7 +263,7 @@ describe('DataStore (local-first sync)', () => {
       expect(rows).toMatchObject([{ patient_id: null, body: '', title: note.title, category: note.category, callout: note.callout, checklist: note.checklist, canvas_data: note.canvasData }]);
       expect((await cloud.fetchAll('user-a')).notes).toEqual([note]);
       rows = [{ id: 'old', patient_id: 'p1', body: 'Régi jegyzet', note_date: note.date, created_at: note.createdAt, updated_at: note.updatedAt }];
-      expect((await cloud.fetchAll('user-a')).notes[0]).toMatchObject({ title: '', text: 'Régi jegyzet', patientId: 'p1', category: 'Szabad jegyzet', callout: '', checklist: [], canvasData: newNote().canvasData });
+      expect((await cloud.fetchAll('user-a')).notes[0]).toMatchObject({ title: '', text: 'Régi jegyzet', patientId: 'p1', category: 'Szabad jegyzet', callout: '', checklist: [], canvasData: newNote().canvasData, vasScore: null, romNote: '' });
     });
   });
 

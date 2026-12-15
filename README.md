@@ -39,6 +39,8 @@ A hiányzó beépített gyakorlatok a helyi adatbázis vagy JSON-mentés betölt
 
 ## Javasolt munkafolyamat
 
+A pácienskártyán a **Dosszié megnyitása** gombbal egy helyen láthatók az időpontok, a jegyzetek és a mentett tornatervek. A jegyzetben opcionálisan rögzíthető a VAS (0–10) és a mozgástartomány (ROM). A 0 mért érték; a „Nincs rögzítve” nem kerül a dosszié görbéjére. A Naptár, a Jegyzetek és Tábla és a Tervösszeállító a kiválasztott páciens korábbi kezeléseit is mutatja.
+
 1. A Beállítások oldalon rögzítsd a gyógytornász nevét és elérhetőségét.
 2. Vegyél fel pácienst és rögzítsd a felmérést, különösen a biztonsági jeleket és mozgáskorlátozásokat.
 3. Válassz gyakorlatokat, ellenőrizd az összes ellenjavallatot, és állítsd be az egyéni dózist.
@@ -58,7 +60,7 @@ Beállítás nélkül az alkalmazás „Offline mód”-ban, kizárólag LocalSt
    ```
    Az anon kulcs publikus (a buildbe kerül); a védelmet az RLS adja. A `service_role` kulcsot soha ne add meg.
 4. Authentication → Providers: az Email szolgáltató legyen bekapcsolva. Állítsd a Site URL-t az alkalmazás webcímére.
-5. Indítsd újra a `npm run dev`-et, majd a Beállítások → Felhőszinkronizáció részen regisztrálj vagy jelentkezz be.
+5. Indítsd újra a `npm run dev`-et, majd a Beállítások → Felhőszinkronizáció részen regisztrálj vagy jelentkezz be. Meglévő projektnél a VAS/ROM mezők szinkronizálása előtt futtasd újra a [sémát](./supabase_schema.sql); a korábbi jegyzetekben ezek a mezők üresen maradnak.
 
 Működés (local-first, [`src/lib/db.ts`](./src/lib/db.ts)):
 
@@ -76,6 +78,9 @@ GitHub Pages esetén a `VITE_*` változókat build időben kell megadni (példá
 Meglévő projektnél először tesztkörnyezetben futtasd újra a [sémát](./supabase_schema.sql). A jegyzetkategória, az ellenőrzőlista JSON-tömb típusa és a tábla `pg_column_size` szerinti 512 KiB-os korlátja a meglévő sorokra is érvényes. Szabályt sértő sor esetén a migráció visszagördül; az adatokat felül kell vizsgálni, nem automatikusan törölni. A táblaméret-korlát a PostgreSQL által mért méretet ellenőrzi, nem a teljes HTTP-kérés méretét. Éles adatok előtt két tesztfiókkal ellenőrizd a sorok elkülönítését mind a hat táblán és azt, hogy kijelentkezve nem érhetők el.
 
 ## Adatvédelem és klinikai korlátok
+
+- **Naptárexport (.ics):** egy mentett időpont vagy a kiválasztott hét / közelgő időpontok tölthetők le, az utóbbiak az aktuális típusszűrő és pácienskeresés szerint. Az export UTC időpontokat használ. Az iPhone-on nyisd meg a letöltött fájlt naptárimportáláshoz. A monogramos és semleges módban a fájl nem tartalmazza az eredeti címet vagy a megjegyzést, de az időpont és a monogram alapján továbbra is azonosítható lehet a páciens. Teljes módban a cím és megjegyzés is belekerül. Az alkalmazás nem tölti fel a fájlt az iCloudba; az importált eseményeket a kiválasztott naptár szolgáltatója szinkronizálhatja.
+- **Excel-export (.xlsx):** böngészőben készül, négy munkalappal. A hónapszűrő csak az időpontokra vonatkozik, az időpontokat a böngésző helyi időzónájában mutatja. A páciensnyilvántartásban a kezelésszám a „Kezelés” kategóriájú időpontokat jelenti, teljes időszakra. A fájl érzékeny adatokat tartalmazhat és nincs titkosítva.
 
 A LocalStorage kulcsa: `physioplan-pro-v1` (adatformátum: v2), a szinkronizációs állapoté: `physioplan-pro-sync-v1`. Az adatokat az alkalmazás **nem titkosítja**. Felhőszinkronizáció esetén a páciensadatok TLS-kapcsolaton a saját Supabase-projektedbe kerülnek, ahol RLS védi őket, de **nincs végponttól végpontig titkosítás**: a projekt adminisztrátora hozzáfér. Adatkezelőként neked kell gondoskodnod az adatfeldolgozási szerződésről (DPA), a régióról és az erős jelszóról. Sem a helyi, sem a felhős tárolás önmagában nem jelent GDPR-megfelelést: megfelelő jogalap, hozzáférésvédelem, adatmegőrzési szabályok és biztonságos eszköz szükséges. A JSON- és PDF-export érzékeny egészségügyi adatot tartalmazhat. Használj saját operációsrendszer-fiókot, képernyőzárat és lemeztitkosítást.
 

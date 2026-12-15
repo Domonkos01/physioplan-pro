@@ -8,6 +8,7 @@ import { drawBoard, eraseAt, exportBoard, HEIGHT, moveSticky, PALETTE, stickyPap
 import { CANVAS_PRESETS, NOTE_CATEGORIES } from '../types/types';
 import type { CanvasArrow, CanvasBoardData, CanvasPoint, CanvasPreset, CanvasStickyNote, CanvasStroke, Patient, PatientNote } from '../types/types';
 import { EmptyState, Field, Modal } from './UI';
+import { MeasurementBadges, PatientHistoryPreview } from './PatientHistoryPreview';
 
 const PRESETS: Record<CanvasPreset, string> = { blank: 'Üres lap', grid: 'Pontrács', 'body-front': 'Testtérkép – Elölnézet', 'body-back': 'Testtérkép – Hátulnézet' };
 const VIEWS = { split: 'Osztott nézet', note: 'Csak jegyzet', board: 'Csak tábla' } as const;
@@ -20,12 +21,12 @@ type Gesture = ({ kind: 'stroke'; item: CanvasStroke } | { kind: 'arrow'; item: 
   { kind: 'drag'; item: CanvasStickyNote; offset: CanvasPoint }) & { pointer: number };
 const hasDrawing = (board: CanvasBoardData) => Boolean(board.strokes.length || board.arrows.length || board.stickies.length);
 
-export function NotesCanvas({ initialPatientId }: { initialPatientId?: string }) {
+export function NotesCanvas({ initialPatientId, initialNoteId }: { initialPatientId?: string; initialNoteId?: string }) {
   const { data, update, notify } = useApp();
   const [patientFilter, setPatientFilter] = useState(initialPatientId ?? '*');
   const [category, setCategory] = useState('');
   const [query, setQuery] = useState('');
-  const [selectedId, setSelectedId] = useState('');
+  const [selectedId, setSelectedId] = useState(initialNoteId ?? '');
   const [view, setView] = useState<keyof typeof VIEWS>('split');
   const [deleting, setDeleting] = useState<PatientNote | null>(null);
   const names = new Map(data.patients.map(patient => [patient.id, patient.name]));
@@ -112,6 +113,7 @@ function NoteEditor({ note, patients, onEdit }: { note: PatientNote; patients: P
   const [task, setTask] = useState('');
   const [date, setDate] = useState<string | null>(null);
   return <section className="panel note-editor" aria-label="Jegyzetszerkesztő">
+    {note.patientId !== '' && <PatientHistoryPreview patientId={note.patientId} excludeNoteId={note.id} />}
     <Field label="Cím"><input className="note-title" maxLength={500} placeholder="Adj címet a jegyzetnek…" value={note.title} onChange={event => onEdit({ title: event.target.value })} /></Field>
     <div className="form-grid">
       <Field label="Kategória"><select value={note.category} onChange={event => {
@@ -127,6 +129,25 @@ function NoteEditor({ note, patients, onEdit }: { note: PatientNote; patients: P
     <Field label="Páciens csatolása"><select value={note.patientId} onChange={event => onEdit({ patientId: event.target.value })}>
       <option value="">Általános / Páciens nélküli</option>{patients.map(patient => <option key={patient.id} value={patient.id}>{patient.name}</option>)}
     </select></Field>
+    <fieldset className="note-measurements">
+      <legend>Állapotmérés (opcionális)</legend>
+      <div className="note-vas">
+        <Field label="VAS fájdalomszint (0–10)">
+          <input type="range" min={0} max={10} step={1} value={note.vasScore ?? 0}
+            disabled={note.vasScore == null} onChange={event => onEdit({ vasScore: event.target.valueAsNumber })} />
+        </Field>
+        <div className="dossier-tags">
+          <MeasurementBadges vasScore={note.vasScore} />
+          <button type="button" className="btn btn-soft btn-sm"
+            title={note.vasScore == null ? 'VAS-mérés bekapcsolása' : undefined}
+            onClick={() => onEdit({ vasScore: note.vasScore == null ? 0 : null })}>
+            {note.vasScore == null ? 'Nincs rögzítve' : 'VAS törlése'}
+          </button>
+        </div>
+      </div>
+      <Field label="ROM / Mozgástartomány"><input maxLength={500} placeholder="pl. Váll flexió 145°, extenzió 40°"
+        value={note.romNote ?? ''} onChange={event => onEdit({ romNote: event.target.value })} /></Field>
+    </fieldset>
     <div className="note-callout"><Lightbulb size={18} aria-hidden="true" /><Field label="Kiemelt megjegyzés / Klinikai fókusz"><textarea rows={2} maxLength={20000} value={note.callout} onChange={event => onEdit({ callout: event.target.value })} /></Field></div>
     <Field label="Jegyzet szövege"><textarea rows={8} maxLength={20000} value={note.text} onChange={event => onEdit({ text: event.target.value })} placeholder="Megfigyelések, kezelési terv, szabad gondolatok…" /></Field>
     <div className="note-checklist">
