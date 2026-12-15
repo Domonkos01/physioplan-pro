@@ -24,10 +24,18 @@ npm run preview
 - Áttekintő: aktív páciensek, mai dátumra kiadott tervek, mai időpontok, heti tervaktivitás, gyakori diagnózisok, globális páciens- és gyakorlatkeresés.
 - Naptár: havi, heti és napi nézet; szűrés típus vagy páciens szerint; időpontok és páciens nélküli események rögzítése, átfedésjelzés és napirend közvetlen páciens- és tornatervműveletekkel. Az időpontok a böngésző helyi időzónájában jelennek meg.
 - Páciens: alapadatok, anamnézis, VAS 1–10, Red Flags, aktív/passzív ROM, MRC izomerő 0–5, klinikai tesztek, explicit mozgáskorlátozások és archiválás.
-- Gyakorlatbank: 36 magyar mintagyakorlat, testtáj/típus/eszköz szűrők, részletes kivitelezés, dózisjavaslat, progresszió, regresszió és ellenjavallatok. Saját gyakorlat létrehozható és szerkeszthető; a beépített minták saját változata másolatként menthető.
+- Gyakorlatbank: 102 magyar mintagyakorlat (testtájanként 17), testtáj/típus/eszköz szűrők, részletes kivitelezés, dózisjavaslat, progresszió, regresszió és ellenjavallatok. Saját gyakorlat létrehozható és szerkeszthető; a beépített minták saját változata másolatként menthető.
 - Tervösszeállító: páciens, gyógytornász, dátum, sorozat/ismétlés/kitartás/pihenő/heti gyakoriság, egyéni megjegyzések és fel/le rendezés. Mentett tervek szerkeszthetők és megerősítéssel törölhetők.
 - Átadási lap: instrukciók, dózis, terapeuta tanácsa és fájdalomszabály. A „Nyomtatás / PDF mentés” a böngésző nyomtatását használja. PDF-hez válaszd a „Mentés PDF-ként” célt. A nyomtatási CSS elrejti a navigációt, A4 margókat használ, és lehetőség szerint egyben tartja a gyakorlatblokkokat. Egy oldalnál hosszabb blokkot a böngésző szükségszerűen tördel.
 - JSON export és ellenőrzött import: verzió, típusok, dátumok, dózishatárok, egyedi azonosítók és páciens–terv kapcsolatok ellenőrzése. Az import **lecseréli** az adatbázist, és megerősítést kér. Maximális fájlméret: 20 MB.
+
+### A mintagyakorlatok klinikai háttere
+
+A minták a [rotátorköpeny-tendinopátia (JOSPT, 2025)](https://doi.org/10.2519/jospt.2025.13182), a [nyaki fájdalom (JOSPT, 2017)](https://pubmed.ncbi.nlm.nih.gov/28666405/) és a [derékfájdalom (JOSPT, 2021)](https://pubmed.ncbi.nlm.nih.gov/34719942/) rehabilitációs elveire épülnek. A derékminták McGill-féle állóképességi gyakorlatváltozatokat is tartalmaznak. Az irányelvek a gyakorlatválasztás hátterét adják, nem igazolják külön-külön az összes változatot vagy a megadott adagolást. A dózis és a mozgástartomány felmérés után egyénre szabandó.
+
+Az alsó végtagi minták hátterét a [csípőízületi artrózis](https://doi.org/10.2519/jospt.2025.0301), a [patellofemorális fájdalom](https://doi.org/10.2519/jospt.2019.0302), a [középső szakaszi Achilles-tendinopátia](https://doi.org/10.2519/jospt.2024.0302) és a [külső bokaszalagsérülés és instabilitás](https://doi.org/10.2519/jospt.2021.0302) JOSPT-irányelvei, valamint a [gluteális tendinopátia edukációs és gyakorlatterápiás vizsgálata](https://doi.org/10.1136/bmj.k1662) adják. A megadott dózisok kiinduló minták, nem irányelvi előírások. A gumiszalagos csípőtrakció személyes betanítást igényel, tapadási Achilles-panasznál pedig szakmai jóváhagyás nélkül ne engedd a sarkat a lépcsőszint alá.
+
+A hiányzó beépített gyakorlatok a helyi adatbázis vagy JSON-mentés betöltésekor automatikusan megjelennek. Bejelentkezett fióknál a teljes felhőszinkron a Supabase-ből hiányzó mintákat is feltölti. A katalógusbővítés azonosító alapján csak a hiányzó mintákat pótolja: nem írja felül a meglévő gyakorlatokat és nem módosítja a mentett terveket.
 
 ## Javasolt munkafolyamat
 
@@ -89,7 +97,7 @@ A Vite fejlesztői/preview szervere csak helyi használatra szolgál. Az éles a
 src/
   components/  Dashboard, Patients, Exercises, PlanBuilder, Handout, Settings, UI
   context/     AppContext – DataStore React-integráció, szinkronállapot
-  data/        initialExercises – 36 szakmai minta
+  data/        initialExercises – 102 szakmai minta
   lib/         supabase.ts (opcionális kliens), db.ts (egységes adatréteg + szinkron),
                data.ts (Zod validáció, migráció, mentés), klinikai segédfüggvények és tesztek
   types/       types.ts – Patient, Exercise, Plan, Assessment, RedFlags, PatientNote, TherapyEvent

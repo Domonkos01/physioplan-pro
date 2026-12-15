@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { describe, expect, it } from 'vitest';
+import { initialExercises } from '../data/initialExercises';
 import type { AppData } from '../types/types';
 import { emptyData, newNote, newPatient, STORAGE_KEY } from './data';
 import { CloudError, createSupabaseCloud, DataStore, SYNC_META_KEY, type CloudAdapter, type Collection, type RemoteSnapshot } from './db';
@@ -28,14 +29,14 @@ class FakeCloud implements CloudAdapter {
     const all = <C extends Collection>(c: C) => structuredClone([...this.tables[c].values()]) as unknown as RemoteSnapshot[C];
     return { patients: all('patients'), exercises: all('exercises'), plans: all('plans'), notes: all('notes'), events: all('events'), therapist: this.therapist };
   }
-  async upsert(_userId: string, table: Collection | 'profile', items: unknown[]) {
+  async upsert(_userId: string, table: Collection | 'profile', items: unknown[], ignoreDuplicates = false) {
     this.beforeUpsert?.();
     if (table === 'profile') { this.therapist = structuredClone(items[0] as AppData['therapist']); return; }
     for (const item of items as { id: string; patientId?: string }[]) {
       if (item.patientId !== undefined && !((table === 'events' || table === 'notes') && item.patientId === '') && !this.tables.patients.has(item.patientId)) {
         throw new CloudError('foreign key violation', '23503');
       }
-      this.tables[table].set(item.id, structuredClone(item));
+      if (!ignoreDuplicates || !this.tables[table].has(item.id)) this.tables[table].set(item.id, structuredClone(item));
     }
   }
   async remove(_userId: string, table: Collection, ids: string[]) { for (const id of ids) this.tables[table].delete(id); }
@@ -92,6 +93,44 @@ describe('DataStore (local-first sync)', () => {
     expect(cloud.tables.exercises.size).toBe(data.exercises.length);
     expect(cloud.therapist?.name).toBe('Dr. Teszt');
     expect(store.getSnapshot().sync).toMatchObject({ state: 'synced', pending: 0 });
+  });
+
+  it('seeds an already linked 36-exercise account and preserves cloud edits and custom exercises', async () => {
+    const legacy = initialExercises.slice(0, 36);
+    const edited = { ...legacy[0], name: 'Felhőben szerkesztett minta' };
+    const custom = { ...legacy[1], id: 'custom-cloud', custom: true };
+    const storage = new MemoryStorage();
+    storage.setItem(STORAGE_KEY, JSON.stringify({ ...emptyData(), exercises: legacy }));
+    storage.setItem(SYNC_META_KEY, JSON.stringify({ userId: 'user-a', outbox: {}, seq: 0 }));
+    const cloud = new FakeCloud();
+    const remote = [edited, ...legacy.slice(1), custom];
+    cloud.tables.exercises = new Map(remote.map(item => [item.id, item]));
+    const store = new DataStore(storage, cloud, { pushDelayMs: -1 });
+    expect(store.data.exercises).toHaveLength(102);
+    await store.sync();
+    expect(store.data.exercises).toEqual([edited, ...legacy.slice(1), custom, ...initialExercises.slice(36)]);
+    expect(store.getSnapshot().sync.pending).toBe(66);
+
+    // Resuming after a reload still pushes every missing template from the persisted outbox.
+    const resumed = new DataStore(storage, cloud, { pushDelayMs: -1 });
+    await resumed.push();
+    await resumed.sync();
+    expect(cloud.tables.exercises.size).toBe(103);
+    expect(cloud.tables.exercises.get(edited.id)).toEqual(edited);
+    expect(cloud.tables.exercises.get(custom.id)).toEqual(custom);
+    expect(initialExercises.slice(36).map(item => cloud.tables.exercises.get(item.id))).toEqual(initialExercises.slice(36));
+    expect(resumed.getSnapshot().sync).toMatchObject({ state: 'synced', pending: 0 });
+  });
+
+  it('does not replace an edited cloud exercise with an unchanged template on first link', async () => {
+    const data = { ...emptyData(), exercises: initialExercises.slice(0, 36) };
+    const { cloud, store } = setup(data);
+    const edited = { ...initialExercises[69], name: 'Saját felhős változat' };
+    cloud.tables.exercises.set(edited.id, edited);
+    await store.sync();
+    expect(cloud.tables.exercises.size).toBe(102);
+    expect(cloud.tables.exercises.get(edited.id)).toEqual(edited);
+    expect(await store.exercises.get(edited.id)).toEqual(edited);
   });
 
   it('propagates deletions including cascaded children', async () => {

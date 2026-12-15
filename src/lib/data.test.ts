@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BODY_AREAS } from '../types/types';
 import { initialExercises } from '../data/initialExercises';
-import { conflicts, emptyData, hasRedFlags, localDate, newNote, newPatient, parseBackup, planItem, readStoredData, STORAGE_KEY, writeStoredData } from './data';
+import { conflicts, dataSchema, emptyData, hasRedFlags, localDate, newNote, newPatient, parseBackup, planItem, readStoredData, STORAGE_KEY, writeStoredData } from './data';
 
 function fixture() {
   const data = emptyData();
@@ -28,6 +28,20 @@ describe('Helyi adatok és biztonsági mentések', () => {
   it('initializes only an absent database', () => {
     expect(readStoredData({ getItem: () => null }).patients).toEqual([]);
     expect(() => readStoredData({ getItem: () => '' })).toThrow('JSON');
+  });
+  it('appends missing built-ins when loading a 36-exercise legacy store without replacing records or plan snapshots', () => {
+    const data = fixture();
+    const edited = { ...data.exercises[0], name: 'Szerkesztett minta' };
+    const custom = { ...data.exercises[1], id: 'my-exercise', custom: true };
+    data.exercises = [edited, ...data.exercises.slice(1, 36)];
+    const load = () => readStoredData({ getItem: () => JSON.stringify(data) });
+    expect(load().exercises).toEqual([...data.exercises, ...initialExercises.slice(36)]);
+
+    data.exercises.push(custom, { ...initialExercises[69], name: 'Korábban mentett gyakorlat' });
+    const loaded = load();
+    expect(loaded.exercises.slice(0, data.exercises.length)).toEqual(data.exercises);
+    expect(loaded.exercises.slice(data.exercises.length)).toEqual(initialExercises.slice(36).filter(item => item.id !== 'exercise-70'));
+    expect(loaded.plans).toEqual(data.plans);
   });
   it('rejects invalid JSON and unsupported versions', () => {
     expect(() => parseBackup('{')).toThrow('JSON');
@@ -107,16 +121,37 @@ describe('Klinikai figyelmeztetések és mintagyakorlatok', () => {
     expect(conflicts(patient, initialExercises[0])).toEqual([]);
     expect(conflicts(undefined, exercise)).toEqual([]);
   });
-  it('provides 30+ fully described samples covering all required body regions', () => {
-    expect(initialExercises.length).toBeGreaterThanOrEqual(30);
-    expect(new Set(initialExercises.map(ex => ex.bodyArea))).toEqual(new Set(BODY_AREAS));
-    expect(parseBackup(JSON.stringify(emptyData())).exercises).toHaveLength(initialExercises.length);
+  it('provides 102 unique, fully described, schema-valid samples, 17 per body region', () => {
+    expect(initialExercises).toHaveLength(102);
+    expect(new Set(initialExercises.map(ex => ex.id)).size).toBe(102);
+    expect(dataSchema.parse(emptyData()).exercises).toEqual(initialExercises);
+    for (const region of BODY_AREAS) expect(initialExercises.filter(ex => ex.bodyArea === region)).toHaveLength(17);
     for (const exercise of initialExercises) {
       expect(exercise.instructions.length).toBeGreaterThan(100);
       expect(exercise.contraindications.length).toBeGreaterThan(20);
       expect(exercise.progression.length).toBeGreaterThan(10);
       expect(exercise.regression.length).toBeGreaterThan(10);
     }
+  });
+  it('adds sequential, valid catalog entries with 11 exercises per requested region', () => {
+    const expanded = initialExercises.slice(36, 69);
+    const regions = ['Váll', 'Nyak', 'Lumbális gerinc'];
+    const movements = ['shoulder-elevation', 'shoulder-rotation', 'neck-motion', 'lumbar-flexion', 'lumbar-extension', 'balance'];
+    expect(expanded.map(item => item.id)).toEqual(Array.from({ length: 33 }, (_, index) => `exercise-${index + 37}`));
+    expanded.forEach((item, index) => {
+      expect(item.bodyArea).toBe(regions[Math.floor(index / 11)]);
+      expect(item.custom).toBe(false);
+      expect(item.movements.every(movement => movements.includes(movement))).toBe(true);
+    });
+  });
+  it('adds 33 built-in lower-limb exercises with the requested IDs and region assignments', () => {
+    const lowerLimb = initialExercises.slice(69);
+    const regions = ['Csípő', 'Térd', 'Boka'];
+    expect(lowerLimb.map(item => item.id)).toEqual(Array.from({ length: 33 }, (_, index) => `exercise-${index + 70}`));
+    lowerLimb.forEach((item, index) => {
+      expect(item.bodyArea).toBe(regions[Math.floor(index / 11)]);
+      expect(item.custom).toBe(false);
+    });
   });
   it('uses local calendar dates rather than UTC date slices', () => {
     expect(localDate(new Date(2026, 0, 1, 0, 10))).toBe('2026-01-01');

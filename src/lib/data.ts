@@ -94,6 +94,11 @@ export function emptyData(): AppData {
   return { version: 2, patients: [], exercises: initialExercises, plans: [], notes: [], events: [], therapist: { name: '', contact: '' } };
 }
 
+export function missingBuiltInExercises(exercises: readonly Exercise[]): Exercise[] {
+  const ids = new Set(exercises.map(item => item.id));
+  return initialExercises.filter(item => !ids.has(item.id));
+}
+
 /** Upgrades v1 databases/backups (no notes or events) to the current shape. */
 function migrate(value: unknown): unknown {
   if (value && typeof value === 'object' && !Array.isArray(value) && (value as { version?: unknown }).version === 1) {
@@ -116,7 +121,9 @@ export function parseBackup(raw: string): AppData {
   let value: unknown;
   try { value = JSON.parse(raw); }
   catch { throw new Error('A fájl nem érvényes JSON. Válassz PhysioPlan biztonsági mentést.'); }
-  return validateData(value);
+  const data = validateData(value);
+  const missing = missingBuiltInExercises(data.exercises);
+  return missing.length ? validateData({ ...data, exercises: [...data.exercises, ...missing] }) : data;
 }
 
 export function readStoredData(storage: Pick<Storage, 'getItem'>): AppData {

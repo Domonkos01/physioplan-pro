@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AppData, Exercise, Patient, PatientNote, Plan, Therapist, TherapyEvent } from '../types/types';
 import { initialExercises } from '../data/initialExercises';
-import { emptyData, noteSchema, readStoredData, validateData, writeStoredData } from './data';
+import { emptyData, missingBuiltInExercises, noteSchema, readStoredData, validateData, writeStoredData } from './data';
 
 /**
  * Unified, local-first data service.
@@ -41,7 +41,7 @@ export type AuthEvent = 'initial' | 'signed-in' | 'signed-out';
 export interface CloudAdapter {
   currentUser(): Promise<CloudUser | null>;
   fetchAll(userId: string): Promise<RemoteSnapshot>;
-  upsert(userId: string, table: Table, items: unknown[]): Promise<void>;
+  upsert(userId: string, table: Table, items: unknown[], ignoreDuplicates?: boolean): Promise<void>;
   remove(userId: string, table: Collection, ids: string[]): Promise<void>;
   signIn(email: string, password: string): Promise<void>;
   signUp(email: string, password: string): Promise<{ needsConfirmation: boolean }>;
@@ -97,6 +97,12 @@ const errorText = (error: unknown) => error instanceof Error ? error.message : S
 const keyOf = (table: Table, id: string) => `${table}:${id}`;
 const sameJson = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+const builtInsById = new Map(initialExercises.map(item => [item.id, item]));
+
+function isUnchangedBuiltIn(exercise: Exercise): boolean {
+  const builtIn = builtInsById.get(exercise.id);
+  return !!builtIn && (Object.keys(builtIn) as (keyof Exercise)[]).every(key => sameJson(builtIn[key], exercise[key]));
+}
 
 function parseKey(key: string): [Table, string] {
   const index = key.indexOf(':');
@@ -404,6 +410,7 @@ export class DataStore {
     const snapshot = { ...this.meta.outbox };
     const data = this.snapshot.data;
     const upserts = new Map<Table, { keys: string[]; items: unknown[] }>();
+    const seeds: { keys: string[]; items: Exercise[] } = { keys: [], items: [] };
     const deletes = new Map<Collection, { keys: string[]; ids: string[] }>();
     for (const key of Object.keys(snapshot)) {
       const [table, id] = parseKey(key);
@@ -412,6 +419,14 @@ export class DataStore {
         continue;
       }
       if (!(COLLECTIONS as readonly string[]).includes(table)) { this.acknowledge([key], snapshot); continue; }
+      if (table === 'exercises') {
+        const exercise = data.exercises.find(entry => entry.id === id);
+        if (exercise && isUnchangedBuiltIn(exercise)) {
+          seeds.keys.push(key);
+          seeds.items.push(exercise);
+          continue;
+        }
+      }
       const item = (data[table] as { id: string }[]).find(entry => entry.id === id);
       if (item) {
         const group = upserts.get(table) ?? { keys: [], items: [] };
@@ -426,6 +441,11 @@ export class DataStore {
       if (!group) continue;
       await cloud.upsert(userId, table, group.items);
       this.acknowledge(group.keys, snapshot);
+    }
+    if (seeds.items.length) {
+      // Another device may already have saved an edited row with the same built-in ID.
+      await cloud.upsert(userId, 'exercises', seeds.items, true);
+      this.acknowledge(seeds.keys, snapshot);
     }
     for (const table of DELETE_ORDER) {
       const group = deletes.get(table);
@@ -469,16 +489,14 @@ export class DataStore {
       therapist: dirty.has(PROFILE_KEY) ? local.therapist : remote.therapist ?? (replaceLocal ? { name: '', contact: '' } : local.therapist),
     };
     if (!remote.therapist && !replaceLocal && (merged.therapist.name || merged.therapist.contact)) extraDirty.push(PROFILE_KEY);
-    if (!merged.exercises.length) {
-      // A brand-new account: seed the exercise bank and upload it.
-      merged.exercises = initialExercises;
-      extraDirty.push(...initialExercises.map(item => keyOf('exercises', item.id)));
-    }
+    const missing = missingBuiltInExercises(merged.exercises);
+    merged.exercises.push(...missing);
+    extraDirty.push(...missing.map(item => keyOf('exercises', item.id)));
     const validated = validateData(merged);
-    // Track only the seeded rows; the merge itself does not create new local changes.
-    if (extraDirty.length) this.writeMeta(this.markDirty(this.meta, extraDirty));
     writeStoredData(this.storage, validated);
     this.snapshot = { ...this.snapshot, data: validated, storageError: '' };
+    // Track only the seeded rows; the merge itself does not create new local changes.
+    if (extraDirty.length) this.writeMeta(this.markDirty(this.meta, extraDirty));
     this.emit();
   }
 
@@ -639,7 +657,7 @@ export function createSupabaseCloud(client: SupabaseClient): CloudAdapter {
       const therapist = profile.data ? { name: profile.data.therapist_name, contact: profile.data.therapist_contact } : null;
       return { patients, exercises, plans, notes, events, therapist };
     }),
-    upsert: (userId, table, items) => withRetry(async () => {
+    upsert: (userId, table, items, ignoreDuplicates = false) => withRetry(async () => {
       if (table === 'profile') {
         const therapist = items[0] as Therapist;
         const { error } = await client.from('profiles').upsert({ user_id: userId, therapist_name: therapist.name, therapist_contact: therapist.contact });
@@ -649,7 +667,7 @@ export function createSupabaseCloud(client: SupabaseClient): CloudAdapter {
       }
       const mapper = mappers[table] as { toRow(item: unknown, userId: string): Row };
       for (const chunk of chunks(items)) {
-        const { error } = await client.from(table).upsert(chunk.map(item => mapper.toRow(item, userId)), { onConflict: 'user_id,id' });
+        const { error } = await client.from(table).upsert(chunk.map(item => mapper.toRow(item, userId)), { onConflict: 'user_id,id', ignoreDuplicates });
         const failure = toCloudError(error);
         if (failure) throw failure;
       }
