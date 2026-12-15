@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { initialExercises } from '../data/initialExercises';
-import { BODY_AREAS, EQUIPMENT, EVENT_TYPES, EXERCISE_TYPES, MOVEMENTS, RED_FLAG_LABELS } from '../types/types';
-import type { AppData, Exercise, Movement, Patient, PlanExercise, RedFlags } from '../types/types';
+import { BODY_AREAS, CANVAS_PRESETS, EQUIPMENT, EVENT_TYPES, EXERCISE_TYPES, MOVEMENTS, NOTE_CATEGORIES, RED_FLAG_LABELS } from '../types/types';
+import type { AppData, CanvasBoardData, Exercise, Movement, Patient, PatientNote, PlanExercise, RedFlags } from '../types/types';
 
 export const STORAGE_KEY = 'physioplan-pro-v1';
 const text = z.string().max(20000);
@@ -10,6 +10,27 @@ const id = z.string().min(1).max(100);
 const date = z.iso.date();
 const optionalDate = z.union([date, z.literal('')]);
 const timestamp = z.iso.datetime({ offset: true });
+export const blankBoard = (): CanvasBoardData => ({ preset: 'blank', strokes: [], stickies: [], arrows: [] });
+const color = z.string().regex(/^#[0-9a-f]{6}$/i);
+const x = z.number().min(0).max(900);
+const y = z.number().min(0).max(600);
+const boardSchema = z.object({
+  preset: z.enum(CANVAS_PRESETS).default('blank'),
+  strokes: z.array(z.object({ id, tool: z.enum(['pen', 'highlighter']), color, size: z.number().positive().max(64), points: z.array(z.object({ x, y })).min(1) })).default([]),
+  stickies: z.array(z.object({ id, x, y, text: z.string().max(500), color })).default([]),
+  arrows: z.array(z.object({ id, x1: x, y1: y, x2: x, y2: y, color })).default([]),
+});
+export const noteSchema = z.object({
+  id, patientId: z.string().max(100), date, text, createdAt: timestamp, updatedAt: timestamp,
+  title: z.string().max(500).default(''), category: z.enum(NOTE_CATEGORIES).default('Szabad jegyzet'),
+  callout: text.default(''), checklist: z.array(z.object({ id, text: z.string().max(500), done: z.boolean() })).default([]),
+  canvasData: boardSchema.default(blankBoard),
+});
+
+export function newNote(patientId = ''): PatientNote {
+  const now = new Date();
+  return noteSchema.parse({ id: crypto.randomUUID(), patientId, date: localDate(now), text: '', createdAt: now.toISOString(), updatedAt: now.toISOString() });
+}
 const movements = z.array(z.enum(Object.keys(MOVEMENTS) as [Movement, ...Movement[]])).max(10);
 const flags = z.object({
   caudaEquina: z.boolean(), feverNightPain: z.boolean(), trauma: z.boolean(),
@@ -45,9 +66,7 @@ export const dataSchema: z.ZodType<AppData> = z.object({
     })).min(1).max(100),
     advice: text, createdAt: timestamp,
   })).max(10000),
-  notes: z.array(z.object({
-    id, patientId: id, date, text: z.string().trim().min(1).max(20000), createdAt: timestamp, updatedAt: timestamp,
-  })).max(100000),
+  notes: z.array(noteSchema).max(100000),
   events: z.array(z.object({
     id, patientId: z.string().max(100), type: z.enum(EVENT_TYPES), title: requiredText, startsAt: timestamp,
     durationMinutes: z.number().int().min(1).max(1440), notes: text, createdAt: timestamp, updatedAt: timestamp,
@@ -60,8 +79,8 @@ export const dataSchema: z.ZodType<AppData> = z.object({
     }
   }
   const patients = new Set(data.patients.map(patient => patient.id));
-  for (const item of [...data.notes, ...data.events.filter(event => event.patientId !== '')]) {
-    if (!patients.has(item.patientId)) ctx.addIssue({ code: 'custom', message: 'A jegyzethez / időponthoz tartozó páciens hiányzik.' });
+  for (const item of [...data.notes, ...data.events]) {
+    if (item.patientId !== '' && !patients.has(item.patientId)) ctx.addIssue({ code: 'custom', message: 'A jegyzethez / időponthoz tartozó páciens hiányzik.' });
   }
   data.plans.forEach(plan => {
     if (!patients.has(plan.patientId)) ctx.addIssue({ code: 'custom', message: 'A tervhez tartozó páciens hiányzik.' });

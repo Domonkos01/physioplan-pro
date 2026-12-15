@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AppData, Exercise, Patient, PatientNote, Plan, Therapist, TherapyEvent } from '../types/types';
 import { initialExercises } from '../data/initialExercises';
-import { emptyData, readStoredData, validateData, writeStoredData } from './data';
+import { emptyData, noteSchema, readStoredData, validateData, writeStoredData } from './data';
 
 /**
  * Unified, local-first data service.
@@ -393,7 +393,7 @@ export class DataStore {
       const dirty = new Set(Object.keys(this.meta.outbox));
       const parents = [...data.plans.filter(item => dirty.has(keyOf('plans', item.id))),
         ...data.notes.filter(item => dirty.has(keyOf('notes', item.id))),
-        ...data.events.filter(item => item.patientId !== '' && dirty.has(keyOf('events', item.id)))].map(item => keyOf('patients', item.patientId));
+        ...data.events.filter(item => dirty.has(keyOf('events', item.id)))].filter(item => item.patientId !== '').map(item => keyOf('patients', item.patientId));
       this.writeMeta(this.markDirty(this.meta, parents));
       await this.flush(userId);
     }
@@ -560,8 +560,16 @@ const mappers: { [C in Collection]: { toRow(item: EntityMap[C], userId: string):
   },
   notes: {
     order: 'created_at',
-    toRow: (n, userId) => ({ user_id: userId, id: n.id, patient_id: n.patientId, note_date: n.date, body: n.text, created_at: n.createdAt, updated_at: n.updatedAt }),
-    fromRow: r => ({ id: r.id, patientId: r.patient_id, date: r.note_date, text: r.body, createdAt: iso(r.created_at), updatedAt: iso(r.updated_at) }),
+    toRow: (n, userId) => ({
+      user_id: userId, id: n.id, patient_id: n.patientId || null, note_date: n.date, body: n.text,
+      title: n.title, category: n.category, callout: n.callout, checklist: n.checklist, canvas_data: n.canvasData,
+      created_at: n.createdAt, updated_at: n.updatedAt,
+    }),
+    fromRow: r => noteSchema.parse({
+      id: r.id, patientId: r.patient_id ?? '', date: r.note_date, text: r.body, createdAt: iso(r.created_at), updatedAt: iso(r.updated_at),
+      title: r.title ?? undefined, category: r.category ?? undefined, callout: r.callout ?? undefined,
+      checklist: r.checklist ?? undefined, canvasData: r.canvas_data ?? undefined,
+    }),
   },
   events: {
     order: 'starts_at',

@@ -1,12 +1,16 @@
 import { useState } from 'react';
-import { Archive, ArrowRight, FilePlus2, Plus, Search, Users } from 'lucide-react';
+import { Archive, ArrowRight, FilePlus2, NotebookPen, Plus, Search, Users } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { BODY_AREAS, MOVEMENTS, RED_FLAG_LABELS } from '../types/types';
 import type { Movement, Patient, RedFlags } from '../types/types';
 import { formatDate, hasRedFlags, localDate } from '../lib/data';
 import { EmptyState, Field, Modal, RedFlagAlert } from './UI';
 
-export function Patients({ onAdd, onEdit, onPlan }: { onAdd: () => void; onEdit: (patient: Patient) => void; onPlan: (patientId: string) => void }) {
+function PatientNotesButton({ count, onClick }: { count: number; onClick: () => void }) {
+  return <button type="button" className="btn btn-soft btn-sm patient-notes-btn" onClick={onClick}><NotebookPen size={15} /> Jegyzet / Testtérkép <span className="badge" aria-label={`${count} jegyzet`}>{count}</span></button>;
+}
+
+export function Patients({ onAdd, onEdit, onPlan, onNotes }: { onAdd: () => void; onEdit: (patient: Patient) => void; onPlan: (patientId: string) => void; onNotes: (patientId: string) => void }) {
   const { data } = useApp();
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('active');
@@ -14,11 +18,11 @@ export function Patients({ onAdd, onEdit, onPlan }: { onAdd: () => void; onEdit:
   return <div className="page-content"><div className="page-heading"><div><div className="eyebrow">PÁCIENSNYILVÁNTARTÁS</div><h1>Páciensek</h1><p>Ismerd meg a kiindulópontot. Kövesd a változást.</p></div><button className="btn btn-primary" onClick={onAdd}><Plus size={18} /> Új páciens</button></div>
     <div className="filter-bar"><div className="search-field"><Search size={18} /><input aria-label="Páciens keresése" placeholder="Név, diagnózis vagy testtáj..." value={query} onChange={e => setQuery(e.target.value)} /></div><select aria-label="Páciens státusza" value={status} onChange={e => setStatus(e.target.value)}><option value="active">Aktív páciensek</option><option value="archived">Archivált páciensek</option><option value="all">Minden páciens</option></select><span className="result-count">{patients.length} páciens</span></div>
     {patients.length === 0 ? <section className="panel"><EmptyState icon={<Users size={30} />} title={query ? 'Nincs találat' : 'Még nincs páciens ebben a listában'} text={query ? 'Próbálj másik nevet vagy módosítsd a szűrőt.' : 'Hozz létre egy státuszlapot az anamnézis és a felmérés rögzítéséhez.'} action={!query && <button className="btn btn-primary" onClick={onAdd}><Plus size={17} /> Páciens felvétele</button>} /></section> :
-    <div className="patient-grid">{patients.map(patient => <article className="panel patient-card" key={patient.id}><div className="flex items-center justify-between"><span className="avatar large-avatar">{patient.name.split(' ').map(word => word[0]).slice(0, 2).join('')}</span><span className={`badge ${hasRedFlags(patient.redFlags) ? 'badge-red' : patient.active ? 'badge-teal' : ''}`}>{hasRedFlags(patient.redFlags) ? 'Vörös zászló' : patient.active ? 'Aktív' : 'Archivált'}</span></div><h2>{patient.name}</h2><p>{patient.diagnosis || 'Diagnózis még nincs megadva'}</p><div className="patient-meta"><span>{patient.bodyArea}</span><span>VAS <strong>{patient.pain}/10</strong></span></div><small className="muted">Frissítve: {formatDate(patient.updatedAt)}</small><div className="card-actions"><button className="btn btn-secondary" onClick={() => onEdit(patient)}>Státuszlap <ArrowRight size={15} /></button><button className="icon-btn teal-icon" aria-label={`Új terv: ${patient.name}`} onClick={() => onPlan(patient.id)}><FilePlus2 size={20} /></button></div></article>)}</div>}
+    <div className="patient-grid">{patients.map(patient => <article className="panel patient-card" key={patient.id}><div className="flex items-center justify-between"><span className="avatar large-avatar">{patient.name.split(' ').map(word => word[0]).slice(0, 2).join('')}</span><span className={`badge ${hasRedFlags(patient.redFlags) ? 'badge-red' : patient.active ? 'badge-teal' : ''}`}>{hasRedFlags(patient.redFlags) ? 'Vörös zászló' : patient.active ? 'Aktív' : 'Archivált'}</span></div><h2>{patient.name}</h2><p>{patient.diagnosis || 'Diagnózis még nincs megadva'}</p><div className="patient-meta"><span>{patient.bodyArea}</span><span>VAS <strong>{patient.pain}/10</strong></span></div><small className="muted">Frissítve: {formatDate(patient.updatedAt)}</small><div className="card-actions"><button className="btn btn-secondary" onClick={() => onEdit(patient)}>Státuszlap <ArrowRight size={15} /></button><button className="icon-btn teal-icon" aria-label={`Új terv: ${patient.name}`} onClick={() => onPlan(patient.id)}><FilePlus2 size={20} /></button></div><PatientNotesButton count={data.notes.filter(note => note.patientId === patient.id).length} onClick={() => onNotes(patient.id)} /></article>)}</div>}
   </div>;
 }
 
-export function PatientEditor({ patient, onClose }: { patient: Patient; onClose: () => void }) {
+export function PatientEditor({ patient, onClose, onNotes }: { patient: Patient; onClose: () => void; onNotes: (patientId: string) => void }) {
   const { data, update, notify } = useApp();
   const [draft, setDraft] = useState<Patient>(structuredClone(patient));
   const existing = data.patients.some(item => item.id === patient.id);
@@ -32,6 +36,9 @@ export function PatientEditor({ patient, onClose }: { patient: Patient; onClose:
     }
   }
   return <Modal title={existing ? `${patient.name} – státuszlap` : 'Új páciens felvétele'} onClose={onClose} wide><form onSubmit={save}>
+    {existing && <div className="patient-notes-shortcut"><PatientNotesButton count={data.notes.filter(note => note.patientId === patient.id).length} onClick={() => {
+      if (JSON.stringify(draft) === JSON.stringify(patient) || window.confirm('A státuszlap nem mentett módosításai elvesznek. Megnyitod a jegyzeteket?')) onNotes(patient.id);
+    }} /></div>}
     <div className="form-section"><h3><span>01</span> Alapadatok és anamnézis</h3><div className="form-grid">
       <Field label="Páciens neve *"><input required maxLength={500} value={draft.name} onChange={e => set('name', e.target.value)} placeholder="Teljes név" /></Field>
       <Field label="Születési dátum"><input type="date" max={localDate()} value={draft.birthDate} onChange={e => set('birthDate', e.target.value)} /></Field>

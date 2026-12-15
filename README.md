@@ -59,7 +59,8 @@ Működés (local-first, [`src/lib/db.ts`](./src/lib/db.ts)):
 - Első bejelentkezéskor a meglévő helyi adatok feltöltődnek. Más fiókhoz tartozó, még szinkronizálatlan helyi adatokat az alkalmazás nem keveri össze; ilyenkor hibát jelez.
 - A fejléc jelvénye mutatja az állapotot: „Felhőben szinkronizálva”, „Szinkronizálás…” vagy „Offline mód”.
 - A JSON-import a felhőben is lecseréli az adatokat. Közös gépen használd a „Kijelentkezés és helyi másolat törlése” gombot.
-- Az időpontok a Naptárban kezelhetők; a `notes` (kezelési jegyzetek) gyűjteményhez még nincs külön felület.
+- A Jegyzetek és Tábla modulban a klinikai fókusz, a szöveg, a teendők és a rajztábla módosításai automatikusan mentődnek. A jegyzet lehet önálló vagy pácienshez csatolt. A pácienskártyáról és a státuszlapról közvetlenül elérhetők a páciens jegyzetei. A tábla PNG-ként exportálható; a képet a JSON- és PDF-mentésekhez hasonlóan kezeld, mert érzékeny adatot tartalmazhat.
+- Meglévő Supabase-projektnél a Jegyzetek és Tábla használata előtt futtasd újra a frissített [`supabase_schema.sql`](./supabase_schema.sql) fájlt. A régi jegyzetek tartalma megmarad, és az új mezők alapértéket kapnak.
 - Meglévő Supabase-projektnél futtasd újra a frissített [`supabase_schema.sql`](./supabase_schema.sql) fájlt a páciens nélküli események szinkronizálása előtt. A migráció nem módosítja a meglévő időpontokat.
 
 GitHub Pages esetén a `VITE_*` változókat build időben kell megadni (például GitHub Actions secretként a `npm run build` lépés környezetében).

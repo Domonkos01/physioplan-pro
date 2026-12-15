@@ -109,19 +109,28 @@ create index if not exists plans_user_patient_idx on public.plans (user_id, pati
 create index if not exists plans_user_date_idx on public.plans (user_id, plan_date desc);
 
 -- -----------------------------------------------------------------------------
--- notes: dated clinical progress notes per patient
+-- notes: structured notes and whiteboards, optionally attached to a patient
 -- -----------------------------------------------------------------------------
 create table if not exists public.notes (
   user_id    uuid not null default auth.uid() references auth.users (id) on delete cascade,
   id         text not null check (char_length(id) between 1 and 100),
-  patient_id text not null,
+  patient_id text,
   note_date  date not null,
-  body       text not null check (char_length(btrim(body)) between 1 and 20000),
+  body       text not null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   primary key (user_id, id),
   foreign key (user_id, patient_id) references public.patients (user_id, id) on delete cascade
 );
+alter table public.notes
+  alter column patient_id drop not null,
+  drop constraint if exists notes_body_check,
+  add constraint notes_body_check check (char_length(body) <= 20000) not valid,
+  add column if not exists title text not null default '',
+  add column if not exists category text not null default 'Szabad jegyzet',
+  add column if not exists callout text not null default '',
+  add column if not exists checklist jsonb not null default '[]'::jsonb,
+  add column if not exists canvas_data jsonb not null default '{"preset":"blank","strokes":[],"stickies":[],"arrows":[]}'::jsonb;
 create index if not exists notes_user_patient_date_idx on public.notes (user_id, patient_id, note_date desc);
 
 -- -----------------------------------------------------------------------------

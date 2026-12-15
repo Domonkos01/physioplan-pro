@@ -1,7 +1,8 @@
+import { createClient } from '@supabase/supabase-js';
 import { describe, expect, it } from 'vitest';
 import type { AppData } from '../types/types';
-import { emptyData, newPatient, STORAGE_KEY } from './data';
-import { CloudError, DataStore, SYNC_META_KEY, type CloudAdapter, type Collection, type RemoteSnapshot } from './db';
+import { emptyData, newNote, newPatient, STORAGE_KEY } from './data';
+import { CloudError, createSupabaseCloud, DataStore, SYNC_META_KEY, type CloudAdapter, type Collection, type RemoteSnapshot } from './db';
 import { resolveSupabaseConfig } from './supabase';
 
 class MemoryStorage implements Storage {
@@ -31,7 +32,7 @@ class FakeCloud implements CloudAdapter {
     this.beforeUpsert?.();
     if (table === 'profile') { this.therapist = structuredClone(items[0] as AppData['therapist']); return; }
     for (const item of items as { id: string; patientId?: string }[]) {
-      if (item.patientId !== undefined && !(table === 'events' && item.patientId === '') && !this.tables.patients.has(item.patientId)) {
+      if (item.patientId !== undefined && !((table === 'events' || table === 'notes') && item.patientId === '') && !this.tables.patients.has(item.patientId)) {
         throw new CloudError('foreign key violation', '23503');
       }
       this.tables[table].set(item.id, structuredClone(item));
@@ -97,13 +98,46 @@ describe('DataStore (local-first sync)', () => {
     const { cloud, store } = setup();
     const p = patient('Törlendő');
     await store.patients.save(p);
-    await store.notes.save({ id: 'n1', patientId: p.id, date: '2024-01-01', text: 'Jegyzet', createdAt: p.createdAt, updatedAt: p.createdAt });
+    await store.notes.save({ ...newNote(p.id), id: 'n1', date: '2024-01-01', text: 'Jegyzet' });
+    const standalone = newNote();
+    await store.notes.save(standalone);
     await store.sync();
     expect(cloud.tables.notes.has('n1')).toBe(true);
     await store.patients.remove(p.id);
     await store.push();
     expect(cloud.tables.patients.has(p.id)).toBe(false);
     expect(cloud.tables.notes.has('n1')).toBe(false);
+    expect(await store.notes.get(standalone.id)).toEqual(standalone);
+    expect(cloud.tables.notes.has(standalone.id)).toBe(true);
+  });
+
+  describe('Supabase notes', () => {
+    it('round-trips an unbound whiteboard and supplies defaults for old cloud rows', async () => {
+      let rows: object[] = [];
+      const client = createClient('https://test.supabase.co', 'test-key', {
+        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+        global: { fetch: async (url, init) => {
+          const table = new URL(String(url)).pathname.split('/').at(-1);
+          if (table === 'notes' && init?.method === 'POST') {
+            rows = JSON.parse(String(init.body));
+            return new Response(null, { status: 201 });
+          }
+          return Response.json(table === 'notes' ? rows : []);
+        } },
+      });
+      const cloud = createSupabaseCloud(client);
+      const note = newNote();
+      note.title = 'Váll';
+      note.category = 'Kontroll';
+      note.callout = 'Klinikai fókusz';
+      note.checklist = [{ id: 'task', text: 'Felmérés', done: true }];
+      note.canvasData = { ...note.canvasData, preset: 'body-back', arrows: [{ id: 'arrow', color: '#dc2626', x1: 20, y1: 30, x2: 40, y2: 50 }] };
+      await cloud.upsert('user-a', 'notes', [note]);
+      expect(rows).toMatchObject([{ patient_id: null, body: '', title: note.title, category: note.category, callout: note.callout, checklist: note.checklist, canvas_data: note.canvasData }]);
+      expect((await cloud.fetchAll('user-a')).notes).toEqual([note]);
+      rows = [{ id: 'old', patient_id: 'p1', body: 'Régi jegyzet', note_date: note.date, created_at: note.createdAt, updated_at: note.updatedAt }];
+      expect((await cloud.fetchAll('user-a')).notes[0]).toMatchObject({ title: '', text: 'Régi jegyzet', patientId: 'p1', category: 'Szabad jegyzet', callout: '', checklist: [], canvasData: newNote().canvasData });
+    });
   });
 
   it('keeps unsynced local edits over the pulled cloud state and adds remote rows', async () => {

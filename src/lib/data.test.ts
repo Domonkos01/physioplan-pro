@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BODY_AREAS } from '../types/types';
 import { initialExercises } from '../data/initialExercises';
-import { conflicts, emptyData, hasRedFlags, localDate, newPatient, parseBackup, planItem, readStoredData, STORAGE_KEY, writeStoredData } from './data';
+import { conflicts, emptyData, hasRedFlags, localDate, newNote, newPatient, parseBackup, planItem, readStoredData, STORAGE_KEY, writeStoredData } from './data';
 
 function fixture() {
   const data = emptyData();
@@ -38,6 +38,27 @@ describe('Helyi adatok és biztonsági mentések', () => {
     const migrated = parseBackup(JSON.stringify({ ...rest, version: 1 }));
     expect(migrated).toMatchObject({ version: 2, notes: [], events: [] });
     expect(migrated.plans).toHaveLength(1);
+  });
+  it('preserves legacy v2 note text while defaulting the structured blocks', () => {
+    const data = fixture();
+    const now = new Date().toISOString();
+    const old = { id: 'old', patientId: data.patients[0].id, date: localDate(), text: 'Régi jegyzet', createdAt: now, updatedAt: now };
+    expect(parseBackup(JSON.stringify({ ...data, notes: [old] })).notes[0]).toEqual({
+      ...old, title: '', category: 'Szabad jegyzet', callout: '', checklist: [],
+      canvasData: { preset: 'blank', strokes: [], stickies: [], arrows: [] },
+    });
+  });
+  it('accepts a standalone drawing with no body text but still rejects unknown patients and invalid coordinates', () => {
+    const data = emptyData();
+    const note = newNote();
+    note.canvasData.strokes.push({ id: 's1', tool: 'pen', color: '#dc2626', size: 4, points: [{ x: 150, y: 200 }] });
+    data.notes.push(note);
+    expect(parseBackup(JSON.stringify(data)).notes).toEqual([note]);
+    note.patientId = 'missing';
+    expect(() => parseBackup(JSON.stringify(data))).toThrow('páciens hiányzik');
+    note.patientId = '';
+    note.canvasData.strokes[0].points[0].x = -1;
+    expect(() => parseBackup(JSON.stringify(data))).toThrow('points');
   });
   it('rejects orphan plans and duplicate identifiers', () => {
     const data = fixture();

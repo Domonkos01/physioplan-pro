@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Activity, ArrowRight, BookOpen, CalendarDays, CheckCircle2, ChevronRight, ClipboardList, HeartPulse, LayoutDashboard, Menu, Plus, Search, Settings2, ShieldCheck, Users, X } from 'lucide-react';
+import { Activity, ArrowRight, BookOpen, CalendarDays, CheckCircle2, ChevronRight, ClipboardList, HeartPulse, LayoutDashboard, Menu, NotebookPen, Plus, Search, Settings2, ShieldCheck, Users, X } from 'lucide-react';
 import { useApp } from './context/AppContext';
 import type { Page, Patient, Plan } from './types/types';
 import { localDate, newPatient } from './lib/data';
 import { Dashboard } from './components/Dashboard';
 import { PatientEditor, Patients } from './components/Patients';
 import { Calendar } from './components/Calendar';
+import { NotesCanvas } from './components/NotesCanvas';
 import { ExerciseLibrary } from './components/Exercises';
 import { PlanBuilder } from './components/PlanBuilder';
 import { Handout, PlanList } from './components/Handout';
@@ -16,6 +17,7 @@ const navigation = [
   { page: 'dashboard', label: 'Áttekintés', icon: LayoutDashboard },
   { page: 'patients', label: 'Páciensek', icon: Users },
   { page: 'calendar', label: 'Naptár', icon: CalendarDays },
+  { page: 'notes', label: 'Jegyzetek és Tábla', icon: NotebookPen },
   { page: 'exercises', label: 'Gyakorlatbank', icon: BookOpen },
   { page: 'builder', label: 'Tervösszeállító', icon: Activity },
   { page: 'plans', label: 'Mentett tervek', icon: ClipboardList },
@@ -24,6 +26,7 @@ const navigation = [
 export default function App() {
   const { data, notice, storageError, sync } = useApp();
   const [page, setPage] = useState<Page>('dashboard');
+  const [notesPatientId, setNotesPatientId] = useState<string>();
   const [patient, setPatient] = useState<Patient | null>(null);
   const [plan, setPlan] = useState<Plan | null>(null);
   const [plansPatientId, setPlansPatientId] = useState<string>();
@@ -41,6 +44,7 @@ export default function App() {
   }, [page]);
   const currentLabel = page === 'settings' ? 'Adatkezelés' : navigation.find(item => item.page === page)?.label;
   function performNavigate(next: Page) {
+    setNotesPatientId(undefined);
     setPage(next); setPlan(null); setPlansPatientId(undefined); setExerciseId(undefined); setMenuOpen(false); window.scrollTo({ top: 0 });
   }
   function guarded(action: () => void) {
@@ -48,8 +52,12 @@ export default function App() {
     else action();
   }
   function navigate(next: Page) {
-    if (next === page && !plan && !plansPatientId) { setMenuOpen(false); return; }
+    if (next === page && !plan && !plansPatientId && !notesPatientId) { setMenuOpen(false); return; }
     guarded(() => performNavigate(next));
+  }
+  function openNotes(patientId: string) {
+    setPatient(null);
+    guarded(() => { performNavigate('notes'); setNotesPatientId(patientId); });
   }
   function startPlan(patientId?: string, existingPlan?: Plan) {
     guarded(() => {
@@ -69,15 +77,16 @@ export default function App() {
     <div className="main-shell"><header className="topbar no-print"><div className="flex items-center gap-3"><button className="icon-btn mobile-menu" aria-label="Menü megnyitása" onClick={() => setMenuOpen(true)}><Menu size={22} /></button><span className="breadcrumb"><span>Munkaterület</span><ChevronRight size={14} /><strong>{plan ? 'Átadási lap' : currentLabel}</strong></span></div><div className="topbar-right"><button className="global-search" aria-label="Gyorskeresés" onClick={() => setSearchOpen(true)}><Search size={17} /><span>Gyorskeresés...</span><kbd>Keresés</kbd></button><span className="topbar-divider" /><SyncBadge onClick={() => navigate('settings')} /><button className="top-avatar" aria-label="Profil és beállítások" onClick={() => navigate('settings')}>{data.therapist.name ? data.therapist.name[0] : 'GY'}</button></div></header>
       <main>{storageError && <div className="storage-error no-print" role="alert"><strong>Adattárolási hiba</strong><p>{storageError}</p><button className="text-btn" onClick={() => navigate('settings')}>Adatkezelés megnyitása <ArrowRight size={14} /></button></div>}
         {page === 'dashboard' && <Dashboard navigate={navigate} addPatient={() => setPatient(newPatient())} editPatient={setPatient} startPlan={startPlan} openPlan={openPlan} />}
-        {page === 'patients' && <Patients onAdd={() => setPatient(newPatient())} onEdit={setPatient} onPlan={startPlan} />}
+        {page === 'patients' && <Patients onAdd={() => setPatient(newPatient())} onEdit={setPatient} onPlan={startPlan} onNotes={openNotes} />}
         {page === 'calendar' && <Calendar onEditPatient={setPatient} onStartPlan={startPlan} onShowPlans={id => { performNavigate('plans'); setPlansPatientId(id); }} />}
+        {page === 'notes' && <NotesCanvas key={notesPatientId ?? 'all'} initialPatientId={notesPatientId} />}
         {page === 'exercises' && <ExerciseLibrary key={exerciseId ?? 'library'} initialExerciseId={exerciseId} />}
         {page === 'builder' && <PlanBuilder key={builder.key} patientId={builder.patientId} existingPlan={builder.existingPlan} onAddPatient={() => setPatient(newPatient())} onSaved={saved => { setPage('plans'); setPlan(saved); window.scrollTo({ top: 0 }); }} />}
         {page === 'plans' && (plan ? <Handout plan={plan} onBack={() => setPlan(null)} onEdit={() => startPlan(plan.patientId, plan)} /> : <PlanList key={plansPatientId ?? 'all'} patientId={plansPatientId} onClearPatient={() => setPlansPatientId(undefined)} onOpen={openPlan} onCreate={() => startPlan(plansPatientId)} />)}
         {page === 'settings' && <Settings />}
       </main><footer className="app-footer no-print"><span>© {new Date().getFullYear()} PhysioPlan Pro</span><span><ShieldCheck size={13} /> {sync.configured ? 'Helyi + felhő (Supabase)' : 'Kliensoldali tárolás'} <span>·</span> Szakmai gondoskodás</span><span>{new Intl.DateTimeFormat('hu-HU', { year: 'numeric', month: 'long', day: 'numeric' }).format(new Date(`${localDate()}T12:00:00`))}</span></footer>
     </div>
-    {patient && <PatientEditor patient={patient} onClose={() => setPatient(null)} />}
+    {patient && <PatientEditor patient={patient} onClose={() => setPatient(null)} onNotes={openNotes} />}
     {notice && <div className="toast no-print" role="status"><CheckCircle2 size={20} />{notice}</div>}
     {confirmLeave && <Modal title="Elhagyod a tervösszeállítót?" onClose={() => setConfirmLeave(null)}><div className="form-section"><p>A még nem mentett változtatások elvesznek. Maradj itt és mentsd a tervet, vagy folytasd mentés nélkül.</p></div><div className="modal-footer"><button className="btn btn-secondary" onClick={() => setConfirmLeave(null)}>Maradok</button><button className="btn btn-danger" onClick={() => { const action = confirmLeave; setConfirmLeave(null); action(); }}>Elhagyás mentés nélkül</button></div></Modal>}
     {searchOpen && <Modal title="Gyorskeresés" onClose={() => setSearchOpen(false)}><div className="form-section"><div className="search-field"><Search size={19} /><input autoFocus placeholder="Páciens, diagnózis vagy gyakorlat..." aria-label="Globális keresés" value={search} onChange={e => setSearch(e.target.value)} /><button className="icon-btn" aria-label="Keresés törlése" onClick={() => setSearch('')}><X size={16} /></button></div><div className="search-results"><h4>Páciensek</h4>{foundPatients.map(item => <button key={item.id} onClick={() => { setSearchOpen(false); setPatient(item); }}><Users size={17} /><span><strong>{item.name}</strong><small>{item.diagnosis || item.bodyArea}</small></span><ArrowRight size={15} /></button>)}{!foundPatients.length && <p className="muted small-text">{searchTerm ? 'Nincs találat.' : 'Kezdj el gépelni a kereséshez.'}</p>}<h4>Gyakorlatok</h4>{foundExercises.map(item => <button key={item.id} onClick={() => { setSearchOpen(false); guarded(() => { performNavigate('exercises'); setExerciseId(item.id); }); }}><BookOpen size={17} /><span><strong>{item.name}</strong><small>{item.bodyArea} · {item.type}</small></span><ArrowRight size={15} /></button>)}{!foundExercises.length && <p className="muted small-text">{searchTerm ? 'Nincs találat.' : 'A gyakorlatbankban is keresünk.'}</p>}</div><button className="text-btn mt-4" onClick={() => { setSearchOpen(false); setPatient(newPatient()); }}><Plus size={16} /> Új páciens felvétele</button></div></Modal>}

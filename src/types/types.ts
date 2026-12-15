@@ -99,10 +99,26 @@ export interface Plan {
   createdAt: string;
 }
 
-/** Dated clinical progress note (e.g. SOAP note) attached to a patient. */
+export const NOTE_CATEGORIES = ['Állapotfelmérés', 'Kezelési jegyzet', 'Kontroll', 'Szabad jegyzet'] as const;
+export type NoteCategory = typeof NOTE_CATEGORIES[number];
+export interface NoteChecklistItem { id: string; text: string; done: boolean }
+export const CANVAS_PRESETS = ['blank', 'grid', 'body-front', 'body-back'] as const;
+export type CanvasPreset = typeof CANVAS_PRESETS[number];
+export interface CanvasPoint { x: number; y: number }
+export interface CanvasStroke { id: string; tool: 'pen' | 'highlighter'; color: string; size: number; points: CanvasPoint[] }
+export interface CanvasStickyNote extends CanvasPoint { id: string; text: string; color: string }
+export interface CanvasArrow { id: string; x1: number; y1: number; x2: number; y2: number; color: string }
+export interface CanvasBoardData { preset: CanvasPreset; strokes: CanvasStroke[]; stickies: CanvasStickyNote[]; arrows: CanvasArrow[] }
+
 export interface PatientNote {
   id: string;
+  /** Empty for a standalone note. */
   patientId: string;
+  title: string;
+  category: NoteCategory;
+  callout: string;
+  checklist: NoteChecklistItem[];
+  canvasData: CanvasBoardData;
   date: string;
   text: string;
   createdAt: string;
@@ -136,4 +152,4 @@ export interface AppData {
   therapist: Therapist;
 }
 
-export type Page = 'dashboard' | 'patients' | 'calendar' | 'exercises' | 'builder' | 'plans' | 'settings';
+export type Page = 'dashboard' | 'patients' | 'calendar' | 'notes' | 'exercises' | 'builder' | 'plans' | 'settings';
