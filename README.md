@@ -71,13 +71,19 @@ Működés (local-first, [`src/lib/db.ts`](./src/lib/db.ts)):
 - Meglévő Supabase-projektnél a Jegyzetek és Tábla használata előtt futtasd újra a frissített [`supabase_schema.sql`](./supabase_schema.sql) fájlt. A régi jegyzetek tartalma megmarad, és az új mezők alapértéket kapnak.
 - Meglévő Supabase-projektnél futtasd újra a frissített [`supabase_schema.sql`](./supabase_schema.sql) fájlt a páciens nélküli események szinkronizálása előtt. A migráció nem módosítja a meglévő időpontokat.
 
-GitHub Pages esetén a `VITE_*` változókat build időben kell megadni (például GitHub Actions secretként a `npm run build` lépés környezetében).
+GitHub Pages esetén a `VITE_*` változókat build időben kell megadni (például GitHub Actions secretként a `npm run build` lépés környezetében). Az éles build a `https://<projekt>.supabase.co` címet támogatja; az egyedi domaineket és a helyi Supabase-címet a jelenlegi CSP nem engedi. A CSP-t és a `no-referrer` szabályt az éles HTML tartalmazza; tesztelésükhöz `npm run preview` használható. A Vite fejlesztői kiszolgáló a React Refresh miatt nem alkalmazza ezt a CSP-t.
+
+Meglévő projektnél először tesztkörnyezetben futtasd újra a [sémát](./supabase_schema.sql). A jegyzetkategória, az ellenőrzőlista JSON-tömb típusa és a tábla `pg_column_size` szerinti 512 KiB-os korlátja a meglévő sorokra is érvényes. Szabályt sértő sor esetén a migráció visszagördül; az adatokat felül kell vizsgálni, nem automatikusan törölni. A táblaméret-korlát a PostgreSQL által mért méretet ellenőrzi, nem a teljes HTTP-kérés méretét. Éles adatok előtt két tesztfiókkal ellenőrizd a sorok elkülönítését mind a hat táblán és azt, hogy kijelentkezve nem érhetők el.
 
 ## Adatvédelem és klinikai korlátok
 
 A LocalStorage kulcsa: `physioplan-pro-v1` (adatformátum: v2), a szinkronizációs állapoté: `physioplan-pro-sync-v1`. Az adatokat az alkalmazás **nem titkosítja**. Felhőszinkronizáció esetén a páciensadatok TLS-kapcsolaton a saját Supabase-projektedbe kerülnek, ahol RLS védi őket, de **nincs végponttól végpontig titkosítás**: a projekt adminisztrátora hozzáfér. Adatkezelőként neked kell gondoskodnod az adatfeldolgozási szerződésről (DPA), a régióról és az erős jelszóról. Sem a helyi, sem a felhős tárolás önmagában nem jelent GDPR-megfelelést: megfelelő jogalap, hozzáférésvédelem, adatmegőrzési szabályok és biztonságos eszköz szükséges. A JSON- és PDF-export érzékeny egészségügyi adatot tartalmazhat. Használj saját operációsrendszer-fiókot, képernyőzárat és lemeztitkosítást.
 
 A böngészőadatok törlése adatvesztést okoz. A különböző böngészők, profilok, inkognitó ablakok és webcímek külön tárolót használnak. Egy aktív böngészőlapon dolgozz; több lap egyidejű szerkesztése nem támogatott. LocalStorage-hiba esetén a mentés nem jelenik meg sikeresként. Sérült adatbázist az alkalmazás nem ír felül automatikusan; érvényes JSON-mentéssel állítható vissza.
+
+A „Kijelentkezés és helyi másolat törlése” eltávolítja az alkalmazás helyi adatbázisát, de nem törli a felhőpéldányt, a letöltött JSON/PDF/PNG fájlokat vagy a nyomtatási másolatokat. A GDPR szerinti törléshez és megőrzéshez ezeket, a többi eszköz helyi példányát és a szolgáltatói mentéseket is kezeld. Éles használat előtt dokumentáld az egészségügyi adatok kezelésének jogalapját, az érintetti kérelmek eljárását, a hozzáféréseket, a megőrzési időket és az incidenskezelést.
+
+Szinkronizáláskor az alkalmazás nem vezet módosítási előzményeket: a soronkénti utolsó írás felülírhat másik eszközön végzett szerkesztést. Egy másik eszközön még függő módosítás visszahozhat korábban törölt adatot, ezért törléskor rendezd a függő módosításokat és ellenőrizd az összes példányt.
 
 Az automatikus ellenjavallat-ellenőrzés az explicit mozgáscímkéket hasonlítja össze, **nem elemez szabad szöveget**, nem diagnosztizál és nem teljes körű. Red Flags esetén orvosi tisztázás szükséges; cauda equina tünetek és romló neurológiai tünetek sürgős ellátást igényelhetnek. A rendszer figyelmeztet, de a klinikai döntés a szakemberé. Az átadási lapon a fennálló konfliktus is megjelenik.
 

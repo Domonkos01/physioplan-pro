@@ -3,6 +3,8 @@ import { initialExercises } from '../data/initialExercises';
 import { BODY_AREAS, CANVAS_PRESETS, EQUIPMENT, EVENT_TYPES, EXERCISE_TYPES, MOVEMENTS, NOTE_CATEGORIES, RED_FLAG_LABELS } from '../types/types';
 import type { AppData, CanvasBoardData, Exercise, Movement, Patient, PatientNote, PlanExercise, RedFlags } from '../types/types';
 
+z.config({ jitless: true }); // The production CSP forbids dynamic code generation.
+
 export const STORAGE_KEY = 'physioplan-pro-v1';
 const text = z.string().max(20000);
 const requiredText = z.string().trim().min(1).max(500);

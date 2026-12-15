@@ -1,8 +1,8 @@
 import { createClient } from '@supabase/supabase-js';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { initialExercises } from '../data/initialExercises';
 import type { AppData } from '../types/types';
-import { emptyData, newNote, newPatient, STORAGE_KEY } from './data';
+import { emptyData, newNote, newPatient, planItem, STORAGE_KEY } from './data';
 import { CloudError, createSupabaseCloud, DataStore, SYNC_META_KEY, type CloudAdapter, type Collection, type RemoteSnapshot } from './db';
 import { resolveSupabaseConfig } from './supabase';
 
@@ -59,6 +59,92 @@ function patient(name: string) {
   p.name = name;
   return p;
 }
+
+it('round-trips all six tables through the Supabase adapter to a fresh local store', async () => {
+  const user = { id: 'user-a', email: 'therapist@example.test' };
+  type Row = { user_id: string; id?: string; patient_id?: string | null };
+  const rows = new Map<string, Map<string, Row>>();
+  const client = createClient('https://test.supabase.co', 'test-key', {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { fetch: async (input, init) => {
+      const url = new URL(String(input));
+      const table = url.pathname.split('/').at(-1)!;
+      const entries = rows.get(table) ?? new Map<string, Row>();
+      if (init?.method === 'POST') {
+        expect(url.searchParams.get('on_conflict')).toBe(table === 'profiles' ? null : 'user_id,id');
+        const ignoreDuplicates = new Headers(init.headers).get('Prefer')?.includes('resolution=ignore-duplicates');
+        const body = JSON.parse(String(init.body)) as Row | Row[];
+        for (const row of Array.isArray(body) ? body : [body]) {
+          expect(row.user_id).toBe(user.id);
+          const key = row.id ?? row.user_id;
+          if (!ignoreDuplicates || !entries.has(key)) entries.set(key, row);
+        }
+        rows.set(table, entries);
+        return new Response(null, { status: 201 });
+      }
+      expect(url.searchParams.get('user_id')).toBe(`eq.${user.id}`);
+      return Response.json(table === 'profiles' ? entries.get(user.id) ?? null : [...entries.values()]);
+    } },
+  });
+  const cloud = createSupabaseCloud(client);
+  vi.spyOn(cloud, 'currentUser').mockResolvedValue(user);
+  const storage = new MemoryStorage();
+  storage.setItem(SYNC_META_KEY, JSON.stringify({ userId: user.id, outbox: {}, seq: 0 }));
+  const writer = new DataStore(storage, cloud, { pushDelayMs: -1 });
+  const timestamp = '2026-12-15T10:30:00.000Z';
+  const p: AppData['patients'][number] = {
+    ...patient('Szintetikus páciens'), id: 'p1', birthDate: '1980-03-04', occupation: 'Teszt', email: 'patient@example.test',
+    phone: '123', diagnosis: 'Teszt diagnózis', bodyArea: 'Váll', pain: 6, active: false, history: 'Anamnézis',
+    redFlags: { ...newPatient().redFlags, trauma: true },
+    assessment: { activeROM: '120°', passiveROM: '130°', muscleStrength: 4, clinicalTests: 'Teszt', contraindicatedMovements: ['shoulder-elevation'] },
+  };
+  const therapist = { name: 'Teszt terapeuta', contact: 'therapist@example.test' };
+  const custom = { ...initialExercises[69], id: 'custom-1', custom: true };
+  const edited = { ...initialExercises[0], instructions: 'Egyedi felhőbeli kivitelezés.' };
+  const plan: AppData['plans'][number] = {
+    id: 'plan-1', patientId: p.id, title: 'Terv', date: '2026-12-15', therapist, advice: 'Egyéni tanács', createdAt: timestamp,
+    exercises: [{ ...planItem(initialExercises[0]), sets: 4, reps: 12, holdSeconds: 8, restSeconds: 60, weeklyFrequency: 5, note: 'Teszt' }],
+  };
+  const notes: AppData['notes'] = ['', p.id].map((patientId, i) => ({
+    ...newNote(patientId), id: `note-${i}`, title: `Tábla ${i}`, category: i ? 'Kontroll' : 'Szabad jegyzet',
+    text: i ? 'Kezelési szöveg' : '', callout: 'Klinikai fókusz',
+    checklist: [{ id: 'task-1', text: 'Felmérés', done: true }, { id: 'task-2', text: 'Kontroll', done: false }],
+    canvasData: {
+      preset: i ? 'body-back' : 'body-front',
+      strokes: [
+        { id: 'stroke-1', tool: 'pen', color: '#dc2626', size: 4, points: [{ x: 5.5, y: 7 }, { x: 15, y: 20 }] },
+        { id: 'stroke-2', tool: 'highlighter', color: '#2563eb', size: 16, points: [{ x: 25, y: 30 }] },
+      ],
+      stickies: [{ id: 'sticky-1', x: 30, y: 45, color: '#16a34a', text: 'Megfigyelés\nMásodik sor' }],
+      arrows: [{ id: 'arrow-1', x1: 20, y1: 30, x2: 40, y2: 50, color: '#d97706' }],
+    },
+  }));
+  const events: AppData['events'] = ['', p.id].map((patientId, i) => ({
+    id: `event-${i}`, patientId, type: i ? 'Kezelés' : 'Egyéb', title: i ? 'Időpont' : 'Szünet',
+    startsAt: timestamp, createdAt: timestamp, updatedAt: timestamp, durationMinutes: 45 + i * 15, notes: 'Kezelő 2',
+  }));
+  await cloud.upsert(user.id, 'exercises', [edited]);
+  expect(writer.update(current => ({
+    ...current, patients: [p], therapist, exercises: [...current.exercises, custom], plans: [plan], notes, events,
+  }))).toBe(true);
+  await writer.sync();
+  expect(writer.getSnapshot().sync.pending).toBe(101);
+  await writer.push();
+  expect(writer.getSnapshot().sync).toMatchObject({ state: 'synced', pending: 0 });
+
+  const reader = new DataStore(new MemoryStorage(), cloud, { pushDelayMs: -1 });
+  await reader.sync();
+  expect(reader.getSnapshot().sync).toMatchObject({ state: 'synced', pending: 0 });
+  expect(reader.data).toMatchObject({ patients: [p], therapist, plans: [plan], notes, events });
+  for (const [table, expected] of [['events', events], ['notes', notes]] as const) {
+    expect([...rows.get(table)!.values()].map(row => row.patient_id)).toEqual([null, 'p1']);
+    expect(reader.data[table]).toEqual(expected);
+  }
+  const expectedExercises = [edited, ...initialExercises.slice(1), custom];
+  expect(reader.data.exercises).toHaveLength(103);
+  expect(new Map(reader.data.exercises.map(item => [item.id, item]))).toEqual(new Map(expectedExercises.map(item => [item.id, item])));
+  expect(rows.get('exercises')?.size).toBe(103);
+});
 
 describe('DataStore (local-first sync)', () => {
   it('works without a cloud adapter and persists locally', async () => {
@@ -224,6 +310,60 @@ describe('DataStore (local-first sync)', () => {
     await store.sync();
     expect(store.getSnapshot().sync.state).toBe('error');
     expect(cloud.tables.patients.size).toBe(0);
+  });
+
+  it('does not rebind the local copy if fetching a new account fails', async () => {
+    const { storage, cloud, store } = setup();
+    const p = patient('Első fiók');
+    await store.patients.save(p);
+    await store.sync();
+    cloud.user = { id: 'user-b', email: 'b@example.test' };
+    vi.spyOn(cloud, 'fetchAll').mockRejectedValueOnce(new CloudError('Failed to fetch', '', true));
+    await store.sync();
+    expect(store.getSnapshot().sync.state).toBe('offline');
+    expect(JSON.parse(storage.getItem(SYNC_META_KEY)!).userId).toBe('user-a');
+    await store.patients.save({ ...p, name: 'Nem vihető át' });
+    await store.push();
+    expect(store.getSnapshot().sync.state).toBe('error');
+    expect(cloud.tables.patients.get(p.id)).toEqual(p);
+  });
+
+  it('blocks clearing an unsynced copy, then removes all local clinical records after sign-out', async () => {
+    const { storage, cloud, store } = setup();
+    const p = patient('Helyi páciens');
+    const note = newNote(p.id);
+    const generalNote = newNote();
+    const event: AppData['events'][number] = {
+      id: 'visit', patientId: p.id, type: 'Kezelés', title: 'Kezelés', startsAt: note.createdAt,
+      durationMinutes: 45, notes: '', createdAt: note.createdAt, updatedAt: note.updatedAt,
+    };
+    await store.patients.save(p);
+    await store.notes.save(note);
+    await store.notes.save(generalNote);
+    await store.events.save(event);
+    await store.events.save({ ...event, id: 'general', patientId: '', type: 'Egyéb' });
+    await expect(store.signOut(true)).rejects.toThrow('nem szinkronizált');
+    expect(cloud.user).not.toBeNull();
+    expect(new DataStore(storage, null).data).toEqual(store.data);
+    await store.sync();
+    await store.signOut(true);
+    expect(storage.getItem(STORAGE_KEY)).toBeNull();
+    expect(store.data).toEqual(emptyData());
+    expect(new DataStore(storage, null).data).toEqual(emptyData());
+    expect(store.getSnapshot().sync).toMatchObject({ state: 'signed-out', pending: 0, email: null });
+    expect(await cloud.fetchAll()).toMatchObject({ patients: [p], notes: [note, generalNote], events: [event, { id: 'general' }] });
+  });
+
+  it('rejects local writes while sign-out and clearing are in flight', async () => {
+    const { cloud, store } = setup();
+    await store.sync();
+    const p = patient('Függőben');
+    vi.spyOn(cloud, 'signOut').mockImplementationOnce(async () => {
+      await expect(store.patients.save(p)).rejects.toThrow('törlése folyamatban');
+    });
+    await store.signOut(true);
+    expect(store.data.patients).toEqual([]);
+    expect(store.getSnapshot().sync.pending).toBe(0);
   });
 
   it('re-uploads a patient that was deleted remotely when a child row references it', async () => {

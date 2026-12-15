@@ -24,12 +24,17 @@ export function resolveSupabaseConfig(env: { VITE_SUPABASE_URL?: string; VITE_SU
 function initialize(): SupabaseClient | null {
   const config = resolveSupabaseConfig(import.meta.env);
   if (!config) return null;
+  const url = new URL(config.url);
+  if (import.meta.env.PROD && (url.protocol !== 'https:' || !url.hostname.endsWith('.supabase.co') || url.port || url.username || url.password)) {
+    console.warn('Production Supabase URL must use the hosted HTTPS project domain; continuing in LocalStorage mode.');
+    return null;
+  }
   try {
     return createClient(config.url, config.anonKey, {
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
     });
-  } catch (error) {
-    console.warn('Supabase initialization failed; continuing in LocalStorage mode.', error);
+  } catch {
+    console.warn('Supabase initialization failed; continuing in LocalStorage mode.');
     return null;
   }
 }

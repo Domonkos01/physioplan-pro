@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { AppData, Exercise, Patient, PatientNote, Plan, Therapist, TherapyEvent } from '../types/types';
 import { initialExercises } from '../data/initialExercises';
-import { emptyData, missingBuiltInExercises, noteSchema, readStoredData, validateData, writeStoredData } from './data';
+import { emptyData, missingBuiltInExercises, noteSchema, readStoredData, STORAGE_KEY, validateData, writeStoredData } from './data';
 
 /**
  * Unified, local-first data service.
@@ -157,6 +157,7 @@ export class DataStore {
   private readonly listeners = new Set<() => void>();
   private queue: Promise<void> = Promise.resolve();
   private pushTimer: ReturnType<typeof setTimeout> | undefined;
+  private clearingLocal = false;
   private readonly pushDelayMs: number;
   private readonly storage: Storage;
   private readonly cloud: CloudAdapter | null;
@@ -246,6 +247,10 @@ export class DataStore {
 
   // Persist before updating the UI: a failed write never looks like a successful save.
   private commit(next: AppData, extraDirty: string[] = []): boolean {
+    if (this.clearingLocal) {
+      this.setStorageError('A helyi adatok törlése folyamatban van; a módosítás nem lett mentve.');
+      return false;
+    }
     try {
       const dirty = [...changedKeys(this.snapshot.data, next), ...extraDirty];
       if (dirty.length) this.writeMeta(this.markDirty(this.meta, dirty));
@@ -307,20 +312,27 @@ export class DataStore {
    */
   async signOut(clearLocal = false): Promise<void> {
     if (!this.cloud) return;
-    if (clearLocal && Object.keys(this.meta.outbox).length) {
-      throw new Error('Vannak még nem szinkronizált módosítások. Szinkronizálj vagy készíts JSON-mentést a helyi adatok törlése előtt.');
-    }
     await this.enqueue(async () => {
-      await this.cloud!.signOut();
-      if (clearLocal) {
-        writeStoredData(this.storage, emptyData());
-        // Stay linked to the account: signing in again simply restores the cloud copy.
-        this.writeMeta({ ...this.meta, outbox: {} });
-        this.blocked = false;
-        this.snapshot = { ...this.snapshot, data: emptyData(), storageError: '' };
+      if (clearLocal && Object.keys(this.meta.outbox).length) {
+        throw new Error('Vannak még nem szinkronizált módosítások. Szinkronizálj vagy készíts JSON-mentést a helyi adatok törlése előtt.');
       }
-      this.setSync({ state: 'signed-out', email: null, message: 'Kijelentkeztél. Az adatok helyben mentődnek.' });
+      this.clearingLocal = clearLocal;
+      try {
+        await this.cloud!.signOut();
+        if (clearLocal) this.clearLocalCopy();
+        this.setSync({ state: 'signed-out', email: null, message: clearLocal
+          ? 'Kijelentkeztél. A helyi másolat törölve.'
+          : 'Kijelentkeztél. Az adatok helyben mentődnek.' });
+      } finally {
+        this.clearingLocal = false;
+      }
     });
+  }
+
+  private clearLocalCopy(): void {
+    this.storage.removeItem(STORAGE_KEY);
+    this.blocked = false;
+    this.snapshot = { ...this.snapshot, data: emptyData(), storageError: '' };
   }
 
   private enqueue(task: () => Promise<void>): Promise<void> {
@@ -353,27 +365,29 @@ export class DataStore {
         return;
       }
       this.setSync({ state: 'syncing', email: user.email, message: 'Szinkronizálás…' });
-      let replaceLocal = false;
       if (this.meta.userId !== user.id) {
         if (this.meta.userId) {
-          if (Object.keys(this.meta.outbox).length) {
+          const remote = Object.keys(this.meta.outbox).length ? null : await cloud.fetchAll(user.id);
+          if (!remote || Object.keys(this.meta.outbox).length) {
             this.setSync({ state: 'error', message: 'A helyi adatok egy másik fiókhoz tartoznak, és nem szinkronizált módosításokat tartalmaznak. Jelentkezz be azzal a fiókkal, vagy készíts JSON-mentést.' });
             return;
           }
-          // Another account's fully synced copy: discard it and load this account's cloud data.
-          replaceLocal = true;
+          // Remove the previous account's data before binding its storage to a different owner.
+          this.clearLocalCopy();
           this.writeMeta({ ...this.meta, userId: user.id, outbox: {} });
+          this.applyRemote(remote, true);
+          pull = false;
         } else {
           // First link of local-only data: upload everything (merged with any existing cloud rows).
           const data = this.snapshot.data;
           const keys = COLLECTIONS.flatMap(collection => data[collection].map(item => keyOf(collection, item.id)));
           if (data.therapist.name || data.therapist.contact) keys.push(PROFILE_KEY);
           this.writeMeta({ ...this.markDirty(this.meta, keys), userId: user.id });
+          pull = true;
         }
-        pull = true;
       }
       await this.flushWithRepair(user.id);
-      if (pull) this.applyRemote(await cloud.fetchAll(user.id), replaceLocal);
+      if (pull) this.applyRemote(await cloud.fetchAll(user.id), false);
       this.writeMeta({ ...this.meta, lastSyncedAt: new Date().toISOString() });
       const pending = Object.keys(this.meta.outbox).length;
       this.setSync(pending
@@ -384,7 +398,7 @@ export class DataStore {
       const network = (error instanceof CloudError && error.network) || /fetch|network|timeout/i.test(errorText(error));
       this.setSync(network
         ? { state: 'offline', message: 'A felhő nem érhető el. A módosítások helyben mentődnek és később szinkronizálódnak.' }
-        : { state: 'error', message: `Szinkronizálási hiba: ${errorText(error)}` });
+        : { state: 'error', message: 'A felhőszinkronizálás sikertelen. Ellenőrizd a kapcsolatot és a Supabase adatbázissémát.' });
     }
   }
 
